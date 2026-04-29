@@ -1,0 +1,91 @@
+groups:
+  - name: deeterflow.pipeline
+    rules:
+      # ── Liveness ────────────────────────────────────────────────────────
+      - alert: DeeterflowComponentDown
+        expr: up{job="deeterflow"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "deeterflow {{ $labels.component }} is down"
+          description: >
+            The metrics endpoint for {{ $labels.component }} has not been
+            reachable for 2 minutes. The process may have crashed.
+
+      # ── Throughput ─────────────────────────────────────────────────────
+      - alert: DeeterflowIngestStalled
+        expr: rate(deeterflow_ingest_records_total[5m]) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Bluesky ingest has stalled"
+          description: >
+            No records ingested from Bluesky Jetstream in the last 5
+            minutes. Possible WebSocket disconnect or Jetstream outage.
+
+      - alert: DeeterflowWorkerStalled
+        expr: rate(deeterflow_worker_records_read_total[5m]) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "worker {{ $labels.worker }} has stopped processing"
+          description: >
+            Worker {{ $labels.worker }} has read 0 records from its
+            input stream in the last 5 minutes.
+
+      - alert: DeeterflowBatcherStalled
+        expr: rate(deeterflow_batcher_records_flushed_total[10m]) == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "batcher {{ $labels.stream }} has stopped flushing"
+          description: >
+            Batcher for {{ $labels.stream }} has flushed 0 records to
+            Iceberg in the last 10 minutes.
+
+      # ── Errors ─────────────────────────────────────────────────────────
+      - alert: DeeterflowBatcherFlushErrors
+        expr: increase(deeterflow_batcher_flush_errors_total[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Iceberg batcher flush errors on {{ $labels.stream }}"
+          description: >
+            Batcher for {{ $labels.stream }} has recorded
+            {{ $value | humanize }} flush error(s) in the last 10 minutes.
+            Check logs for catalog or S3/MinIO connectivity issues.
+
+      # ── Latency ────────────────────────────────────────────────────────
+      - alert: DeeterflowBatcherFlushSlow
+        expr: |
+          histogram_quantile(
+            0.95,
+            rate(deeterflow_batcher_flush_duration_seconds_bucket[5m])
+          ) > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Iceberg flush p95 latency is high on {{ $labels.stream }}"
+          description: >
+            Batcher {{ $labels.stream }} p95 flush latency is
+            {{ $value | humanize }}s (threshold: 30s).
+
+      # ── Data quality ───────────────────────────────────────────────────
+      - alert: DeeterflowWorkerFanoutZero
+        expr: |
+          rate(deeterflow_worker_records_emitted_total[5m])
+          / rate(deeterflow_worker_records_read_total[5m])
+          == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "worker {{ $labels.worker }} fanout is zero"
+          description: >
+            Worker {{ $labels.worker }} is consuming records but
+            producing zero output. Possible upstream data-format change.

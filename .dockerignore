@@ -1,0 +1,15 @@
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+.git/
+.idea/
+.vscode/
+*.db
+ops/
+tests/
+.env
+.env.*
+!.env.compose
+catalog.db

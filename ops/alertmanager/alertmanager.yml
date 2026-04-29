@@ -1,0 +1,20 @@
+global:
+  resolve_timeout: 5m
+
+# Root route: catches everything and discards it locally.
+# Swap the receiver to Slack/PagerDuty/OpsGenie/etc for production.
+route:
+  receiver: "null"
+
+receivers:
+  - name: "null"
+
+# Uncomment and fill in for production:
+#
+# receivers:
+#   - name: "slack-deeterflow-alerts"
+#     slack_configs:
+#       - channel: "#deeterflow-alerts"
+#         api_url: "https://hooks.slack.com/services/..."
+#         title: "{{ .GroupLabels.alertname }}"
+#         text: "{{ .CommonAnnotations.description }}"

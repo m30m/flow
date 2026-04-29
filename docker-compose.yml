@@ -1,4 +1,20 @@
+x-deeterflow: &deeterflow
+  build: .
+  env_file: .env.compose
+  expose:
+    - "9100"
+  depends_on:
+    redis:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+    postgres:
+      condition: service_healthy
+  restart: unless-stopped
+
 services:
+  # ── Infrastructure (default profile) ──────────────────────────────────
+
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
@@ -6,6 +22,11 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   minio:
     image: minio/minio
@@ -24,6 +45,87 @@ services:
       timeout: 3s
       retries: 5
 
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: deeterflow
+      POSTGRES_PASSWORD: deeterflow
+      POSTGRES_DB: deeterflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U deeterflow -d deeterflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Pipeline (profile: "pipeline") ────────────────────────────────────
+
+  ingest-bluesky:
+    <<: *deeterflow
+    profiles: ["pipeline"]
+    command: ["ingest-bluesky", "--metrics-port", "9100"]
+
+  worker-cashtag:
+    <<: *deeterflow
+    profiles: ["pipeline"]
+    command: ["run-worker", "cashtag", "--metrics-port", "9100"]
+
+  batcher-bluesky-posts:
+    <<: *deeterflow
+    profiles: ["pipeline"]
+    command: ["batch", "stream:bluesky_posts", "--metrics-port", "9100"]
+
+  batcher-mentions:
+    <<: *deeterflow
+    profiles: ["pipeline"]
+    command: ["batch", "stream:mentions", "--metrics-port", "9100"]
+
+  # ── Observability (profile: "observability") ─────────────────────────
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["observability"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=48h"
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    profiles: ["observability"]
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./ops/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+
+  # ── Grafana (profile: "grafana") ──────────────────────────────────────
+
+  grafana:
+    image: grafana/grafana-oss:latest
+    profiles: ["grafana"]
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+  # ── Volumes ──────────────────────────────────────────────────────────
+
 volumes:
   redis_data:
   minio_data:
+  postgres_data:
+  prometheus_data:
+  grafana_data:

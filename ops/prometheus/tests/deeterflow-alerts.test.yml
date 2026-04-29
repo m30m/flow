@@ -1,0 +1,40 @@
+# promtool test rules ops/prometheus/tests/deeterflow-alerts.test.yml
+#
+# CI / dev can run this to validate alert rules produce expected
+# behaviour on known input series.
+
+rule_files:
+  - ../rules/deeterflow-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: "ComponentDown fires when up=0 for >2m"
+    interval: 1m
+    input_series:
+      - series: 'up{job="deeterflow", component="ingest-bluesky"}'
+        values: "1 1 0 0 0 0"
+    alert_rule_test:
+      - alertname: DeeterflowComponentDown
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: ingest-bluesky
+            exp_annotations:
+              summary: "deeterflow ingest-bluesky is down"
+
+  - name: "BatcherFlushErrors fires on positive increase"
+    interval: 1m
+    input_series:
+      - series: 'deeterflow_batcher_flush_errors_total{stream="stream:bluesky_posts"}'
+        values: "0 0 0 0 0 1"
+    alert_rule_test:
+      - alertname: DeeterflowBatcherFlushErrors
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              stream: stream:bluesky_posts
+            exp_annotations:
+              summary: "Iceberg batcher flush errors on stream:bluesky_posts"

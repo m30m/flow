@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     s3_bucket: str = "deeterflow"
     s3_region: str = "us-east-1"
 
-    iceberg_catalog_uri: str = "sqlite:///catalog.db"
+    iceberg_catalog_uri: str = "postgresql+psycopg2://deeterflow:deeterflow@localhost:5432/deeterflow"
     iceberg_namespace: str = "deeterflow"
 
     batcher_flush_size: int = 500

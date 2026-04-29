@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 30s
+
+rule_files:
+  - rules/deeterflow-alerts.yml
+
+scrape_configs:
+  - job_name: deeterflow
+    static_configs:
+      - targets:
+          - "ingest-bluesky:9100"
+        labels:
+          component: ingest-bluesky
+
+      - targets:
+          - "worker-cashtag:9100"
+        labels:
+          component: worker-cashtag
+
+      - targets:
+          - "batcher-bluesky-posts:9100"
+        labels:
+          component: batcher-bluesky-posts
+
+      - targets:
+          - "batcher-mentions:9100"
+        labels:
+          component: batcher-mentions
