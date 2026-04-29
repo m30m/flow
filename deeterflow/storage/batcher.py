@@ -1,10 +1,11 @@
-import asyncio
 import json
+import time
 from datetime import datetime
 from typing import Any
 
 import orjson
 import pyarrow as pa
+import redis
 import structlog
 
 from deeterflow.storage.iceberg_writer import IcebergWriter
@@ -27,7 +28,7 @@ class StreamBatcher:
 
     def __init__(
         self,
-        redis_client: Any,
+        redis_client: redis.Redis,
         iceberg: IcebergWriter,
         stream_key: str,
         arrow_schema: pa.Schema,
@@ -41,9 +42,9 @@ class StreamBatcher:
         self._flush_size = flush_size
         self._flush_interval = flush_interval
 
-    async def run(self) -> None:
-        await self._iceberg.setup()
-        cursor = await asyncio.to_thread(self._iceberg.cursor)
+    def run(self) -> None:
+        self._iceberg.setup()
+        cursor = self._iceberg.cursor()
         log.info(
             "batcher_started",
             stream=self._stream,
@@ -52,25 +53,23 @@ class StreamBatcher:
             flush_interval=self._flush_interval,
         )
         while True:
-            batch, next_cursor = await self._collect_batch(cursor)
+            batch, next_cursor = self._collect_batch(cursor)
             if batch:
                 try:
-                    await self._flush(batch, next_cursor)
+                    self._flush(batch, next_cursor)
                     cursor = next_cursor
                 except Exception:
                     log.exception("flush_failed", count=len(batch))
 
-    async def _collect_batch(
-        self, cursor: str
-    ) -> tuple[list[tuple[Any, Any]], str]:
+    def _collect_batch(self, cursor: str) -> tuple[list[tuple[Any, Any]], str]:
         collected: list[tuple[Any, Any]] = []
-        deadline = asyncio.get_event_loop().time() + self._flush_interval
+        deadline = time.monotonic() + self._flush_interval
         while len(collected) < self._flush_size:
-            remaining = deadline - asyncio.get_event_loop().time()
+            remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
             block_ms = min(int(remaining * 1000), 1000)
-            result = await self._redis.xread(
+            result = self._redis.xread(
                 {self._stream: cursor},
                 count=min(self._flush_size - len(collected), 200),
                 block=block_ms,
@@ -81,10 +80,9 @@ class StreamBatcher:
                 cursor = entries[-1][0]
         return collected, cursor
 
-    async def _flush(self, batch: list[tuple[Any, Any]], last_offset: str) -> None:
+    def _flush(self, batch: list[tuple[Any, Any]], last_offset: str) -> None:
         raw_records = [orjson.loads(item[1]["data"]) for item in batch]
-        arrow_table = await asyncio.to_thread(self._to_arrow, raw_records)
-        await self._iceberg.append(arrow_table, last_offset)
+        self._iceberg.append(self._to_arrow(raw_records), last_offset)
         log.info("batch_flushed", count=len(batch), last_offset=last_offset)
 
     def _to_arrow(self, records: list[dict[str, Any]]) -> pa.Table:

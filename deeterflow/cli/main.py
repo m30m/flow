@@ -1,7 +1,8 @@
 import asyncio
 import logging
 
-import redis.asyncio as redis
+import redis
+import redis.asyncio as aioredis
 import structlog
 import typer
 
@@ -42,7 +43,7 @@ def ingest_bluesky() -> None:
 async def _run() -> None:
     log = structlog.get_logger("ingest")
     source = BlueskyFirehoseSource()
-    client = redis.from_url(settings.redis_url)
+    client = aioredis.from_url(settings.redis_url)
     writer = RedisStreamWriter(client, source.output_stream, settings.redis_stream_maxlen)
 
     log.info(
@@ -66,12 +67,12 @@ async def _run() -> None:
 
 @app.command("batch")
 def batch() -> None:
-    """Flush Redis stream to Parquet on S3 (MinIO in dev)."""
+    """Flush Redis stream to Iceberg on S3 (MinIO in dev)."""
     _setup_logging()
-    asyncio.run(_run_batcher())
+    _run_batcher()
 
 
-async def _run_batcher() -> None:
+def _run_batcher() -> None:
     client = redis.from_url(settings.redis_url, decode_responses=True)
     catalog = build_catalog(
         catalog_uri=settings.iceberg_catalog_uri,
@@ -100,9 +101,9 @@ async def _run_batcher() -> None:
         flush_interval=settings.batcher_flush_interval,
     )
     try:
-        await batcher.run()
+        batcher.run()
     finally:
-        await client.aclose()
+        client.close()
 
 
 if __name__ == "__main__":

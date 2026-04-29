@@ -1,5 +1,3 @@
-import asyncio
-
 import boto3
 import pyarrow as pa
 import structlog
@@ -67,17 +65,7 @@ class IcebergWriter:
         self._s3_secret_key = s3_secret_key
         self._table: Table | None = None
 
-    async def setup(self) -> None:
-        await asyncio.to_thread(self._setup_sync)
-
-    def cursor(self) -> str:
-        assert self._table is not None, "call setup() first"
-        return self._table.properties.get("last_stream_offset", "0-0")
-
-    async def append(self, pa_table: pa.Table, last_offset: str) -> None:
-        await asyncio.to_thread(self._append_sync, pa_table, last_offset)
-
-    def _setup_sync(self) -> None:
+    def setup(self) -> None:
         self._ensure_bucket()
 
         try:
@@ -97,7 +85,11 @@ class IcebergWriter:
             self._table = self._catalog.load_table(identifier)
             log.info("iceberg_table_loaded", table=f"{self._namespace}.{self._table_name}")
 
-    def _append_sync(self, pa_table: pa.Table, last_offset: str) -> None:
+    def cursor(self) -> str:
+        assert self._table is not None, "call setup() first"
+        return self._table.properties.get("last_stream_offset", "0-0")
+
+    def append(self, pa_table: pa.Table, last_offset: str) -> None:
         assert self._table is not None
         with self._table.transaction() as tx:
             tx.append(pa_table)
