@@ -1,5 +1,5 @@
 import re
-from typing import ClassVar
+from typing import ClassVar, cast
 
 import structlog
 
@@ -44,10 +44,10 @@ class CashtagMentionWorker:
     output_schema: ClassVar[type[BaseRecord]] = Mention
 
     def process(self, record: BaseRecord) -> list[Mention]:
-        post = record  # type: ignore[assignment]
+        post = cast(BlueskyPost, record)
         tickers = {
             m.group(1)
-            for m in _CASHTAG_RE.finditer(post.text)  # type: ignore[attr-defined]
+            for m in _CASHTAG_RE.finditer(post.text)
             if m.group(1) in TICKER_UNIVERSE
         }
         return [
@@ -58,8 +58,8 @@ class CashtagMentionWorker:
                 code_sha=settings.code_sha,
                 ticker=ticker,
                 source_record_id=post.record_id,
-                did=post.did,  # type: ignore[attr-defined]
-                text=post.text,  # type: ignore[attr-defined]
+                did=post.did,
+                text=post.text,
             )
             for ticker in sorted(tickers)
         ]

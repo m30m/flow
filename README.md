@@ -48,6 +48,61 @@ Each arrow is a `Worker`. Each box is a Redis stream that is also being flushed 
 
 ---
 
+## Running locally
+
+**Prerequisites:** Docker, [uv](https://docs.astral.sh/uv/)
+
+```bash
+# Start Redis (AOF) + MinIO
+docker compose up -d
+
+# Install dependencies
+uv sync
+
+# Ingest Bluesky posts into Redis (Ctrl-C to stop)
+uv run deeterflow ingest-bluesky
+
+# In a second terminal: flush Redis → Iceberg on MinIO
+uv run deeterflow batch
+
+# In a third terminal: run the cashtag extraction worker
+uv run deeterflow run-worker cashtag
+```
+
+**Verify data is flowing:**
+
+```bash
+# Count raw posts in Redis
+redis-cli xlen stream:bluesky_posts
+
+# Count extracted mentions in Redis
+redis-cli xlen stream:mentions
+
+# Inspect recent mentions
+redis-cli xrange stream:mentions - + COUNT 10
+```
+
+**MinIO console:** http://localhost:9001 (user: `minioadmin`, password: `minioadmin`)
+
+The Iceberg catalog uses a local `catalog.db` (SQLite). Parquet files land under `s3://deeterflow/` in MinIO. DuckDB can query them directly:
+
+```python
+import duckdb
+con = duckdb.connect()
+con.execute("INSTALL iceberg; LOAD iceberg;")
+con.execute("""
+    SET s3_endpoint='localhost:9000';
+    SET s3_use_ssl=false;
+    SET s3_url_style='path';
+    SET s3_access_key_id='minioadmin';
+    SET s3_secret_access_key='minioadmin';
+""")
+rel = con.execute("SELECT * FROM iceberg_scan('s3://deeterflow/deeterflow/mentions') LIMIT 20")
+print(rel.fetchdf())
+```
+
+---
+
 ## Non-goals
 
 - A trading model. The pipeline ends at a feature row.
