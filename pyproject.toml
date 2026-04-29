@@ -1,0 +1,52 @@
+[project]
+name = "deeterflow"
+version = "0.1.0"
+description = "Agent-extensible streaming data infrastructure for alt-data signals"
+requires-python = ">=3.12"
+dependencies = [
+    "anyio>=4.4",
+    "orjson>=3.10",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "redis>=5.0",
+    "structlog>=24.4",
+    "typer>=0.12",
+    "websockets>=13.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.11",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+    "testcontainers[redis]>=4.8",
+]
+
+[project.scripts]
+deeterflow = "deeterflow.cli.main:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["deeterflow"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[tool.mypy]
+python_version = "3.12"
+strict = false
+
+[[tool.mypy.overrides]]
+module = ["deeterflow.schemas.*", "deeterflow.sources.base", "deeterflow.workers.base"]
+strict = true

@@ -2,7 +2,7 @@
 
 A real-enough streaming data infrastructure for alt-data signals, designed to be extended and maintained primarily by AI agents.
 
-The reference signal is **per-ticker mention velocity and sentiment z-score**, derived from the Bluesky firehose and joined to live prices. The signal exists to prove the infrastructure end-to-end; the infrastructure is the product.
+The reference signal is **per-ticker mention velocity z-score**, derived from the Bluesky firehose and joined to live prices. The signal exists to prove the infrastructure end-to-end; the infrastructure is the product.
 
 ---
 
@@ -35,7 +35,7 @@ These fall out of the design but are not the point:
 bluesky_firehose       (raw posts)
       |
       v
-mentions               (cashtag + sentiment, per post)
+mentions               (cashtag extraction, per post)
       |
       v
 ticker_velocity_1m     (per-ticker per-minute aggregates)
@@ -51,7 +51,7 @@ Each arrow is a `Worker`. Each box is a Redis stream that is also being flushed 
 ## Non-goals
 
 - A trading model. The pipeline ends at a feature row.
-- Sentiment-model quality. Off-the-shelf, one-file swap.
+- Sentiment scoring. Cashtag extraction only; sentiment is a clean follow-up worker that consumes `mentions` and emits `mentions_scored`.
 - Kafka / Kinesis / Flink. Redis Streams covers demo scale; the bus is swappable.
 - Kubernetes. `docker compose` only.
 - Auth, multi-tenancy, quotas, billing.

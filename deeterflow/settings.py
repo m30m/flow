@@ -1,0 +1,20 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    redis_url: str = "redis://localhost:6379/0"
+    redis_stream_maxlen: int = 1_000_000
+
+    bluesky_jetstream_url: str = "wss://jetstream2.us-east.bsky.network/subscribe"
+
+    code_sha: str = "dev"
+    log_level: str = "INFO"
+
+
+settings = Settings()
