@@ -1,7 +1,7 @@
 import orjson
 import redis
 import structlog
-from prometheus_client import Counter
+from prometheus_client import REGISTRY, CollectorRegistry, Counter
 
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.workers.base import Worker
@@ -11,12 +11,6 @@ log = structlog.get_logger(__name__)
 _BATCH_SIZE = 200
 _BLOCK_MS = 1000
 _CONSUMER_NAME = "singleton"
-
-# Prometheus counters are global singletons — registered once on the first
-# WorkerRunner instantiation, then reused. Keeping them here avoids
-# registration at import time while still allowing multiple instances.
-_records_read_total: Counter | None = None
-_records_emitted_total: Counter | None = None
 
 
 class WorkerRunner:
@@ -31,25 +25,29 @@ class WorkerRunner:
     giving at-least-once delivery on both the read and the write side.
     """
 
-    def __init__(self, redis_client: redis.Redis, worker: Worker, maxlen: int) -> None:
-        global _records_read_total, _records_emitted_total
+    def __init__(
+        self,
+        redis_client: redis.Redis,
+        worker: Worker,
+        maxlen: int,
+        registry: CollectorRegistry = REGISTRY,
+    ) -> None:
         self._redis = redis_client
         self._worker = worker
         self._maxlen = maxlen
         self._group = worker.name
-        if _records_read_total is None:
-            _records_read_total = Counter(
-                "deeterflow_worker_records_read_total",
-                "Records consumed from the input stream",
-                ["worker"],
-            )
-            _records_emitted_total = Counter(
-                "deeterflow_worker_records_emitted_total",
-                "Records written to the output stream",
-                ["worker"],
-            )
-        self._records_read_total = _records_read_total
-        self._records_emitted_total = _records_emitted_total
+        self._records_read_total = Counter(
+            "deeterflow_worker_records_read_total",
+            "Records consumed from the input stream",
+            ["worker"],
+            registry=registry,
+        )
+        self._records_emitted_total = Counter(
+            "deeterflow_worker_records_emitted_total",
+            "Records written to the output stream",
+            ["worker"],
+            registry=registry,
+        )
 
     def _ensure_group(self) -> None:
         try:

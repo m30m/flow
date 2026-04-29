@@ -117,11 +117,13 @@ The test suite has two layers:
 | Layer | Files | External deps |
 |---|---|---|
 | Unit | `test_cashtag_worker.py` | None — pure Python |
-| Integration | `test_worker_runner.py` | Docker (Redis via testcontainers) |
+| Integration | `test_worker_runner.py`, `test_batcher.py` | Docker (Redis via testcontainers) |
 
-Integration tests spin up a throwaway Redis container automatically; Docker must be running. They test consumer group behaviour end-to-end: message delivery, acknowledgement, and pending-entry recovery on restart.
+Integration tests spin up a throwaway Redis container automatically; Docker must be running. They cover:
+- Worker runner: consumer group delivery, acknowledgement, and pending-entry recovery on restart
+- Batcher + Iceberg writer: Redis stream → Parquet → catalog snapshot, plus offset tracking in table properties
 
-The batcher and Iceberg writer are not covered by automated tests — they require MinIO in addition to Redis, which is too heavy for CI. Test them manually with `docker compose up -d` and the commands in the **Running locally** section above.
+The Iceberg path uses a SQLite catalog and a local-filesystem warehouse under `tmp_path` — no MinIO or S3 mocks needed. Production uses an S3 warehouse (MinIO in dev, real S3 in prod), but the writer itself is storage-agnostic.
 
 ---
 

@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 import structlog
 import websockets
-from prometheus_client import Counter
+from prometheus_client import REGISTRY, CollectorRegistry, Counter
 
 from deeterflow.schemas.bluesky import BlueskyPost
 from deeterflow.settings import settings
@@ -27,16 +27,20 @@ class BlueskyFirehoseSource:
     output_stream: ClassVar[str] = "stream:bluesky_posts"
     schema: ClassVar[type[BlueskyPost]] = BlueskyPost
 
-    def __init__(self, url: str | None = None) -> None:
+    def __init__(
+        self, url: str | None = None, registry: CollectorRegistry = REGISTRY
+    ) -> None:
         base = url or settings.bluesky_jetstream_url
         self._url = f"{base}?wantedCollections={_POST_COLLECTION}"
         self._records_total = Counter(
             "deeterflow_ingest_records_total",
             "Posts written to the Redis stream by the ingestor",
+            registry=registry,
         )
         self._reconnects_total = Counter(
             "deeterflow_ingest_reconnects_total",
             "WebSocket reconnections to Jetstream",
+            registry=registry,
         )
 
     async def stream(self) -> AsyncIterator[BlueskyPost]:

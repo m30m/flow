@@ -11,7 +11,7 @@ from deeterflow.schemas.base import BaseRecord
 log = structlog.get_logger(__name__)
 
 
-def build_catalog(
+def build_s3_catalog(
     catalog_uri: str,
     bucket: str,
     s3_endpoint: str,
@@ -31,6 +31,24 @@ def build_catalog(
     )
 
 
+def ensure_s3_bucket(
+    bucket: str, s3_endpoint: str, s3_access_key: str, s3_secret_key: str
+) -> None:
+    client = boto3.client(
+        "s3",
+        endpoint_url=s3_endpoint,
+        aws_access_key_id=s3_access_key,
+        aws_secret_access_key=s3_secret_key,
+        region_name="us-east-1",
+    )
+    try:
+        client.create_bucket(Bucket=bucket)
+        log.info("s3_bucket_created", bucket=bucket)
+    except ClientError as e:
+        if e.response["Error"]["Code"] not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
+            raise
+
+
 class IcebergWriter:
     """Manages an Iceberg table for a single stream.
 
@@ -40,6 +58,10 @@ class IcebergWriter:
     after writing data files but before the snapshot commit leaves
     orphaned files; the table is unchanged and the batcher re-processes
     the same batch safely.
+
+    The writer is storage-agnostic: it talks only to the catalog. The
+    caller is responsible for ensuring the underlying warehouse (S3
+    bucket, local directory, …) exists before setup() is called.
     """
 
     def __init__(
@@ -48,25 +70,15 @@ class IcebergWriter:
         namespace: str,
         table_name: str,
         record_class: type[BaseRecord],
-        bucket: str,
-        s3_endpoint: str,
-        s3_access_key: str,
-        s3_secret_key: str,
     ) -> None:
         self._catalog = catalog
         self._namespace = namespace
         self._table_name = table_name
         self._iceberg_schema = record_class.iceberg_schema
         self._partition_spec = record_class.iceberg_partition_spec
-        self._bucket = bucket
-        self._s3_endpoint = s3_endpoint
-        self._s3_access_key = s3_access_key
-        self._s3_secret_key = s3_secret_key
         self._table: Table | None = None
 
     def setup(self) -> None:
-        self._ensure_bucket()
-
         try:
             self._catalog.create_namespace(self._namespace)
         except NamespaceAlreadyExistsError:
@@ -93,18 +105,3 @@ class IcebergWriter:
         with self._table.transaction() as tx:
             tx.append(pa_table)
             tx.set_properties(last_stream_offset=last_offset)
-
-    def _ensure_bucket(self) -> None:
-        client = boto3.client(
-            "s3",
-            endpoint_url=self._s3_endpoint,
-            aws_access_key_id=self._s3_access_key,
-            aws_secret_access_key=self._s3_secret_key,
-            region_name="us-east-1",
-        )
-        try:
-            client.create_bucket(Bucket=self._bucket)
-            log.info("s3_bucket_created", bucket=self._bucket)
-        except ClientError as e:
-            if e.response["Error"]["Code"] not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
-                raise
