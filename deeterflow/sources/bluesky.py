@@ -5,10 +5,19 @@ from typing import Any, ClassVar
 
 import structlog
 import websockets
+from prometheus_client import Counter
 
-from deeterflow import metrics
 from deeterflow.schemas.bluesky import BlueskyPost
 from deeterflow.settings import settings
+
+_records_total = Counter(
+    "deeterflow_ingest_records_total",
+    "Posts written to the Redis stream by the ingestor",
+)
+_reconnects_total = Counter(
+    "deeterflow_ingest_reconnects_total",
+    "WebSocket reconnections to Jetstream",
+)
 
 log = structlog.get_logger(__name__)
 
@@ -39,10 +48,11 @@ class BlueskyFirehoseSource:
                     msg = json.loads(raw)
                     post = self._parse(msg)
                     if post is not None:
+                        _records_total.inc()
                         yield post
             except websockets.ConnectionClosed:
                 log.warning("jetstream_disconnected")
-                metrics.ingest_reconnects_total.inc()
+                _reconnects_total.inc()
                 continue
 
     def _parse(self, msg: dict[str, Any]) -> BlueskyPost | None:

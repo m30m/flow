@@ -6,15 +6,8 @@ import redis.asyncio as aioredis
 import structlog
 import typer
 
-from deeterflow import metrics
-from deeterflow.registry import STREAM_REGISTRY
+from deeterflow.metrics import start_metrics_server
 from deeterflow.settings import settings
-from deeterflow.sources.bluesky import BlueskyFirehoseSource
-from deeterflow.storage.batcher import StreamBatcher
-from deeterflow.storage.iceberg_writer import IcebergWriter, build_catalog
-from deeterflow.storage.redis_stream import RedisStreamWriter
-from deeterflow.workers.cashtag import CashtagMentionWorker
-from deeterflow.workers.runner import WorkerRunner
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -43,35 +36,36 @@ def ingest_bluesky(
     ),
 ) -> None:
     """Stream the Bluesky Jetstream into Redis."""
+    from deeterflow.sources.bluesky import BlueskyFirehoseSource
+    from deeterflow.storage.redis_stream import RedisStreamWriter
+
     _setup_logging()
-    metrics.start_metrics_server(metrics_port)
+    start_metrics_server(metrics_port)
+
+    async def _run() -> None:
+        log = structlog.get_logger("ingest")
+        source = BlueskyFirehoseSource()
+        client = aioredis.from_url(settings.redis_url)
+        writer = RedisStreamWriter(client, source.output_stream, settings.redis_stream_maxlen)
+        log.info(
+            "ingest_started",
+            source=source.name,
+            stream=source.output_stream,
+            maxlen=settings.redis_stream_maxlen,
+        )
+        count = 0
+        last_offset = ""
+        try:
+            async for record in source.stream():
+                last_offset = await writer.write(record)
+                count += 1
+                if count % 100 == 0:
+                    log.info("ingest_progress", count=count, last_offset=last_offset)
+        finally:
+            log.info("ingest_stopped", count=count, last_offset=last_offset)
+            await client.aclose()
+
     asyncio.run(_run())
-
-
-async def _run() -> None:
-    log = structlog.get_logger("ingest")
-    source = BlueskyFirehoseSource()
-    client = aioredis.from_url(settings.redis_url)
-    writer = RedisStreamWriter(client, source.output_stream, settings.redis_stream_maxlen)
-
-    log.info(
-        "ingest_started",
-        source=source.name,
-        stream=source.output_stream,
-        maxlen=settings.redis_stream_maxlen,
-    )
-    count = 0
-    last_offset = ""
-    try:
-        async for record in source.stream():
-            last_offset = await writer.write(record)
-            metrics.ingest_records_total.inc()
-            count += 1
-            if count % 100 == 0:
-                log.info("ingest_progress", count=count, last_offset=last_offset)
-    finally:
-        log.info("ingest_stopped", count=count, last_offset=last_offset)
-        await client.aclose()
 
 
 @app.command("batch")
@@ -85,12 +79,16 @@ def batch(
     ),
 ) -> None:
     """Flush a Redis stream to its Iceberg table on S3 (MinIO in dev)."""
+    from deeterflow.registry import STREAM_REGISTRY
+    from deeterflow.storage.batcher import StreamBatcher
+    from deeterflow.storage.iceberg_writer import IcebergWriter, build_catalog
+
     _setup_logging()
     if stream not in STREAM_REGISTRY:
         known = ", ".join(sorted(STREAM_REGISTRY))
         typer.echo(f"Unknown stream '{stream}'. Registered: {known}", err=True)
         raise typer.Exit(1)
-    metrics.start_metrics_server(metrics_port)
+    start_metrics_server(metrics_port)
     record_class, table_name = STREAM_REGISTRY[stream]
     client = redis.from_url(settings.redis_url, decode_responses=True)
     catalog = build_catalog(
@@ -135,11 +133,14 @@ def run_worker(
     ),
 ) -> None:
     """Run a derived-signal worker (reads one Redis stream, writes another)."""
+    from deeterflow.workers.cashtag import CashtagMentionWorker
+    from deeterflow.workers.runner import WorkerRunner
+
     _setup_logging()
     if worker_name != "cashtag":
         typer.echo(f"Unknown worker: {worker_name}", err=True)
         raise typer.Exit(1)
-    metrics.start_metrics_server(metrics_port)
+    start_metrics_server(metrics_port)
     client = redis.from_url(settings.redis_url, decode_responses=True)
     worker = CashtagMentionWorker()
     runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)

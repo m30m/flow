@@ -5,10 +5,26 @@ import orjson
 import pyarrow as pa
 import redis
 import structlog
+from prometheus_client import Counter, Histogram
 
-from deeterflow import metrics
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.storage.iceberg_writer import IcebergWriter
+
+_records_flushed_total = Counter(
+    "deeterflow_batcher_records_flushed_total",
+    "Records committed to Iceberg",
+    ["stream"],
+)
+_flush_duration_seconds = Histogram(
+    "deeterflow_batcher_flush_duration_seconds",
+    "Wall time to commit one batch to Iceberg, in seconds",
+    ["stream"],
+)
+_flush_errors_total = Counter(
+    "deeterflow_batcher_flush_errors_total",
+    "Iceberg commit failures",
+    ["stream"],
+)
 
 log = structlog.get_logger(__name__)
 
@@ -63,7 +79,7 @@ class StreamBatcher:
                     self._flush(batch, next_cursor)
                     cursor = next_cursor
                 except Exception:
-                    metrics.batcher_flush_errors_total.labels(self._stream).inc()
+                    _flush_errors_total.labels(self._stream).inc()
                     log.exception("flush_failed", count=len(batch))
 
     def _collect_batch(self, cursor: str) -> tuple[list[_StreamEntry], str]:
@@ -87,9 +103,9 @@ class StreamBatcher:
 
     def _flush(self, batch: list[_StreamEntry], last_offset: str) -> None:
         raw_records: list[dict[str, object]] = [orjson.loads(item[1]["data"]) for item in batch]
-        with metrics.batcher_flush_duration_seconds.labels(self._stream).time():
+        with _flush_duration_seconds.labels(self._stream).time():
             self._iceberg.append(self._to_arrow(raw_records), last_offset)
-        metrics.batcher_records_flushed_total.labels(self._stream).inc(len(batch))
+        _records_flushed_total.labels(self._stream).inc(len(batch))
         log.info("batch_flushed", count=len(batch), last_offset=last_offset)
 
     def _to_arrow(self, records: list[dict[str, object]]) -> pa.Table:

@@ -1,10 +1,21 @@
 import orjson
 import redis
 import structlog
+from prometheus_client import Counter
 
-from deeterflow import metrics
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.workers.base import Worker
+
+_records_read_total = Counter(
+    "deeterflow_worker_records_read_total",
+    "Records consumed from the input stream",
+    ["worker"],
+)
+_records_emitted_total = Counter(
+    "deeterflow_worker_records_emitted_total",
+    "Records written to the output stream",
+    ["worker"],
+)
 
 log = structlog.get_logger(__name__)
 
@@ -82,8 +93,8 @@ class WorkerRunner:
                 self._worker.input_stream, self._group, *[e[0] for e in entries]
             )
 
-            metrics.worker_records_read_total.labels(self._worker.name).inc(len(entries))
-            metrics.worker_records_emitted_total.labels(self._worker.name).inc(emitted)
+            _records_read_total.labels(self._worker.name).inc(len(entries))
+            _records_emitted_total.labels(self._worker.name).inc(emitted)
 
             if emitted:
                 log.info(
