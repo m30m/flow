@@ -141,7 +141,7 @@ def run_worker(
     start_metrics_server(metrics_port)
     client = redis.from_url(settings.redis_url, decode_responses=True)
     worker = CashtagMentionWorker()
-    runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)
+    runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)  # type: ignore[arg-type]
     try:
         runner.run()
     finally:

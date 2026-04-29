@@ -1,7 +1,7 @@
-import boto3
+import boto3  # type: ignore[import-untyped]
 import pyarrow as pa
 import structlog
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.exceptions import NamespaceAlreadyExistsError, TableAlreadyExistsError
 from pyiceberg.table import Table

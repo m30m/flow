@@ -1,3 +1,5 @@
+from typing import cast
+
 import orjson
 import redis
 import structlog
@@ -82,13 +84,16 @@ class WorkerRunner:
                 count=_BATCH_SIZE,
                 block=None if pending_cursor is not None else _BLOCK_MS,
             )
+            result_typed = cast(
+                list[tuple[bytes, list[tuple[bytes, dict[str, str]]]]], result
+            ) if result else None
 
-            if not result or not result[0][1]:
+            if not result_typed or not result_typed[0][1]:
                 if pending_cursor is not None:
                     pending_cursor = None  # pending list drained, switch to live
                 continue
 
-            entries = result[0][1]
+            entries = result_typed[0][1]
             emitted = 0
             for entry_id, fields in entries:
                 record = self._worker.input_schema.model_validate_json(fields["data"])

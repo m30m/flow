@@ -1,3 +1,4 @@
+from typing import cast
 import time
 from datetime import datetime
 
@@ -98,10 +99,12 @@ class StreamBatcher:
                 count=min(self._flush_size - len(collected), 200),
                 block=block_ms,
             )
-            if result and result[0][1]:
-                entries = result[0][1]
-                collected.extend(entries)
-                cursor = entries[-1][0]
+            if result:
+                stream_entries: list[_StreamEntry] = (
+                    cast(list[tuple[bytes, list[_StreamEntry]]], result)[0][1]
+                )
+                collected.extend(stream_entries)
+                cursor = stream_entries[-1][0]
         return collected, cursor
 
     def _flush(self, batch: list[_StreamEntry], last_offset: str) -> None:
