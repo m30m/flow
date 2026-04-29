@@ -9,8 +9,8 @@ from deeterflow.schemas.bluesky import BlueskyPost
 from deeterflow.settings import settings
 from deeterflow.sources.bluesky import BlueskyFirehoseSource
 from deeterflow.storage.batcher import StreamBatcher
+from deeterflow.storage.iceberg_writer import IcebergWriter, build_catalog
 from deeterflow.storage.redis_stream import RedisStreamWriter
-from deeterflow.storage.s3 import S3Writer
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -73,16 +73,27 @@ def batch() -> None:
 
 async def _run_batcher() -> None:
     client = redis.from_url(settings.redis_url, decode_responses=True)
-    s3 = S3Writer(
+    catalog = build_catalog(
+        catalog_uri=settings.iceberg_catalog_uri,
         bucket=settings.s3_bucket,
-        endpoint_url=settings.s3_endpoint_url,
-        access_key=settings.s3_access_key,
-        secret_key=settings.s3_secret_key,
-        region=settings.s3_region,
+        s3_endpoint=settings.s3_endpoint_url,
+        s3_access_key=settings.s3_access_key,
+        s3_secret_key=settings.s3_secret_key,
+    )
+    iceberg = IcebergWriter(
+        catalog=catalog,
+        namespace=settings.iceberg_namespace,
+        table_name="bluesky_posts",
+        iceberg_schema=BlueskyPost.iceberg_schema,
+        partition_spec=BlueskyPost.iceberg_partition_spec,
+        bucket=settings.s3_bucket,
+        s3_endpoint=settings.s3_endpoint_url,
+        s3_access_key=settings.s3_access_key,
+        s3_secret_key=settings.s3_secret_key,
     )
     batcher = StreamBatcher(
         redis_client=client,
-        s3=s3,
+        iceberg=iceberg,
         stream_key=BlueskyFirehoseSource.output_stream,
         arrow_schema=BlueskyPost.arrow_schema,
         flush_size=settings.batcher_flush_size,

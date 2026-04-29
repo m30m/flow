@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     s3_bucket: str = "deeterflow"
     s3_region: str = "us-east-1"
 
+    iceberg_catalog_uri: str = "sqlite:///catalog.db"
+    iceberg_namespace: str = "deeterflow"
+
     batcher_flush_size: int = 500
     batcher_flush_interval: float = 30.0
 

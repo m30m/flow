@@ -30,4 +30,5 @@ data/
 *.parquet
 *.duckdb
 *.sqlite
+*.db
 *.log
