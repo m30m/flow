@@ -48,6 +48,11 @@ select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# testcontainers emits this from its own internal code; suppress only that
+# specific deprecation until the library migrates to the new wait-strategy API.
+filterwarnings = [
+    "ignore:The @wait_container_is_ready decorator is deprecated:DeprecationWarning",
+]
 
 [tool.mypy]
 python_version = "3.12"
