@@ -1,0 +1,69 @@
+# deeterflow
+
+A real-enough streaming data infrastructure for alt-data signals, designed to be extended and maintained primarily by AI agents.
+
+The reference signal is **per-ticker mention velocity and sentiment z-score**, derived from the Bluesky firehose and joined to live prices. The signal exists to prove the infrastructure end-to-end; the infrastructure is the product.
+
+---
+
+## Primary goal
+
+Build something an agent can drive. Concretely, an agent pointed at this repository should be able to do the following without human babysitting:
+
+1. **Develop a new signal.** Add a new source or a new derived signal as a small, well-shaped change. The `Worker` contract, schemas, scaffolding CLI, and `AGENTS.md` exist to make this a one-prompt task.
+2. **Answer a question about current signals.** Query historical Parquet on S3 and live state via a single typed API, so an agent can answer "what is the 5-minute mention z-score for $NVDA right now" or "show me the top movers in the last hour" without bespoke glue.
+3. **Triage a data-quality bug.** Deterministic DQ checks run on every batch and emit structured anomaly events. An agent subscribes to those events and writes an incident note with upstream context, recent diffs, and likely root cause.
+
+Everything else in this repo is in service of those three loops.
+
+---
+
+## Secondary properties
+
+These fall out of the design but are not the point:
+
+- **One pipeline, two read patterns.** Training (Parquet on S3) and inference (sub-second reads) share one schema and one code path, so offline/online features cannot drift.
+- **S3 is the long-term system of record; Redis is the durable buffer in front of it.** New records live only in Redis until the batcher flushes them to S3, so Redis needs AOF/replica persistence in that window. Once flushed, any derived store (DuckDB cache, in-memory state) can be rebuilt from S3.
+- **Composable signals.** A derived-signal worker is architecturally identical to an ingestion worker — one Redis stream in, one Redis stream out, same batcher to S3. Signals layer arbitrarily.
+- **Lineage as a column, not a service.** Every record carries the producing worker, upstream offsets, code SHA, and event/ingest times. A `trace` CLI walks it backward.
+
+---
+
+## Reference signal
+
+```
+bluesky_firehose       (raw posts)
+      |
+      v
+mentions               (cashtag + sentiment, per post)
+      |
+      v
+ticker_velocity_1m     (per-ticker per-minute aggregates)
+      |
+      v
+ticker_zscore_1m       (anomaly vs trailing 24h baseline)
+```
+
+Each arrow is a `Worker`. Each box is a Redis stream that is also being flushed to S3.
+
+---
+
+## Non-goals
+
+- A trading model. The pipeline ends at a feature row.
+- Sentiment-model quality. Off-the-shelf, one-file swap.
+- Kafka / Kinesis / Flink. Redis Streams covers demo scale; the bus is swappable.
+- Kubernetes. `docker compose` only.
+- Auth, multi-tenancy, quotas, billing.
+- A web UI. Dashboards are JSON endpoints; the lineage graph is rendered Mermaid in the README.
+- Strict bitemporal point-in-time correctness across backfills.
+- Pager / on-call integration.
+
+---
+
+## Known limitations
+
+- **Point-in-time correctness is best-effort.** Event-time windowing handles the common case; arbitrary backfills that recompute history are not guaranteed bit-identical.
+- **Cashtag extraction is regex-based.** A ticker-universe filter runs as a DQ step, but long-tail false positives are expected.
+- **Single-node Redis** is the throughput ceiling and a single point of failure. The consumer-group model is chosen so the swap to Kafka/Kinesis is mechanical.
+- **The triage agent is non-deterministic** and advisory. Detection is deterministic.
