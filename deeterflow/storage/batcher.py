@@ -1,4 +1,3 @@
-import json
 import time
 from datetime import datetime
 from typing import Any
@@ -87,7 +86,6 @@ class StreamBatcher:
 
     def _to_arrow(self, records: list[dict[str, Any]]) -> pa.Table:
         for r in records:
-            r["upstream_offsets"] = json.dumps(r["upstream_offsets"])
             for field in ("event_time", "ingested_at"):
                 v = r.get(field)
                 if isinstance(v, str):
