@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 import structlog
 import websockets
 
+from deeterflow import metrics
 from deeterflow.schemas.bluesky import BlueskyPost
 from deeterflow.settings import settings
 
@@ -41,6 +42,7 @@ class BlueskyFirehoseSource:
                         yield post
             except websockets.ConnectionClosed:
                 log.warning("jetstream_disconnected")
+                metrics.ingest_reconnects_total.inc()
                 continue
 
     def _parse(self, msg: dict[str, Any]) -> BlueskyPost | None:

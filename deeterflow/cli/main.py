@@ -6,6 +6,7 @@ import redis.asyncio as aioredis
 import structlog
 import typer
 
+from deeterflow import metrics
 from deeterflow.registry import STREAM_REGISTRY
 from deeterflow.settings import settings
 from deeterflow.sources.bluesky import BlueskyFirehoseSource
@@ -36,9 +37,14 @@ def _setup_logging() -> None:
 
 
 @app.command("ingest-bluesky")
-def ingest_bluesky() -> None:
+def ingest_bluesky(
+    metrics_port: int = typer.Option(
+        settings.metrics_port_ingest, "--metrics-port", help="Prometheus metrics port"
+    ),
+) -> None:
     """Stream the Bluesky Jetstream into Redis."""
     _setup_logging()
+    metrics.start_metrics_server(metrics_port)
     asyncio.run(_run())
 
 
@@ -59,6 +65,7 @@ async def _run() -> None:
     try:
         async for record in source.stream():
             last_offset = await writer.write(record)
+            metrics.ingest_records_total.inc()
             count += 1
             if count % 100 == 0:
                 log.info("ingest_progress", count=count, last_offset=last_offset)
@@ -73,6 +80,9 @@ def batch(
         "stream:bluesky_posts",
         help="Redis stream key to flush. Must be registered in STREAM_REGISTRY.",
     ),
+    metrics_port: int = typer.Option(
+        settings.metrics_port_batcher, "--metrics-port", help="Prometheus metrics port"
+    ),
 ) -> None:
     """Flush a Redis stream to its Iceberg table on S3 (MinIO in dev)."""
     _setup_logging()
@@ -80,6 +90,7 @@ def batch(
         known = ", ".join(sorted(STREAM_REGISTRY))
         typer.echo(f"Unknown stream '{stream}'. Registered: {known}", err=True)
         raise typer.Exit(1)
+    metrics.start_metrics_server(metrics_port)
     record_class, table_name = STREAM_REGISTRY[stream]
     client = redis.from_url(settings.redis_url, decode_responses=True)
     catalog = build_catalog(
@@ -119,12 +130,16 @@ def run_worker(
         "cashtag",
         help="Worker to run. Currently only 'cashtag' is supported.",
     ),
+    metrics_port: int = typer.Option(
+        settings.metrics_port_worker, "--metrics-port", help="Prometheus metrics port"
+    ),
 ) -> None:
     """Run a derived-signal worker (reads one Redis stream, writes another)."""
     _setup_logging()
     if worker_name != "cashtag":
         typer.echo(f"Unknown worker: {worker_name}", err=True)
         raise typer.Exit(1)
+    metrics.start_metrics_server(metrics_port)
     client = redis.from_url(settings.redis_url, decode_responses=True)
     worker = CashtagMentionWorker()
     runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)

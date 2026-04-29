@@ -28,5 +28,9 @@ class Settings(BaseSettings):
     code_sha: str = "dev"
     log_level: str = "INFO"
 
+    metrics_port_ingest: int = 9101
+    metrics_port_batcher: int = 9102
+    metrics_port_worker: int = 9103
+
 
 settings = Settings()

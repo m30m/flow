@@ -2,6 +2,7 @@ import orjson
 import redis
 import structlog
 
+from deeterflow import metrics
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.workers.base import Worker
 
@@ -80,6 +81,9 @@ class WorkerRunner:
             self._redis.xack(
                 self._worker.input_stream, self._group, *[e[0] for e in entries]
             )
+
+            metrics.worker_records_read_total.labels(self._worker.name).inc(len(entries))
+            metrics.worker_records_emitted_total.labels(self._worker.name).inc(emitted)
 
             if emitted:
                 log.info(
