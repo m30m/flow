@@ -51,7 +51,6 @@ def ingest_bluesky(
 async def _run() -> None:
     log = structlog.get_logger("ingest")
     source = BlueskyFirehoseSource()
-    source.setup_metrics()
     client = aioredis.from_url(settings.redis_url)
     writer = RedisStreamWriter(client, source.output_stream, settings.redis_stream_maxlen)
     log.info(
@@ -117,7 +116,6 @@ def batch(
         flush_size=settings.batcher_flush_size,
         flush_interval=settings.batcher_flush_interval,
     )
-    batcher.setup_metrics()
     try:
         batcher.run()
     finally:
@@ -143,7 +141,6 @@ def run_worker(
     client = redis.from_url(settings.redis_url, decode_responses=True)
     worker = CashtagMentionWorker()
     runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)
-    runner.setup_metrics()
     try:
         runner.run()
     finally:

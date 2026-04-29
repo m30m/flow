@@ -44,11 +44,6 @@ class StreamBatcher:
         self._schema = record_class.arrow_schema
         self._flush_size = flush_size
         self._flush_interval = flush_interval
-        self._records_flushed_total: Counter | None = None
-        self._flush_duration_seconds: Histogram | None = None
-        self._flush_errors_total: Counter | None = None
-
-    def setup_metrics(self) -> None:
         self._records_flushed_total = Counter(
             "deeterflow_batcher_records_flushed_total",
             "Records committed to Iceberg",
@@ -82,8 +77,7 @@ class StreamBatcher:
                     self._flush(batch, next_cursor)
                     cursor = next_cursor
                 except Exception:
-                    if self._flush_errors_total is not None:
-                        self._flush_errors_total.labels(self._stream).inc()
+                    self._flush_errors_total.labels(self._stream).inc()
                     log.exception("flush_failed", count=len(batch))
 
     def _collect_batch(self, cursor: str) -> tuple[list[_StreamEntry], str]:
@@ -107,13 +101,9 @@ class StreamBatcher:
 
     def _flush(self, batch: list[_StreamEntry], last_offset: str) -> None:
         raw_records: list[dict[str, object]] = [orjson.loads(item[1]["data"]) for item in batch]
-        if self._flush_duration_seconds is not None:
-            with self._flush_duration_seconds.labels(self._stream).time():
-                self._iceberg.append(self._to_arrow(raw_records), last_offset)
-        else:
+        with self._flush_duration_seconds.labels(self._stream).time():
             self._iceberg.append(self._to_arrow(raw_records), last_offset)
-        if self._records_flushed_total is not None:
-            self._records_flushed_total.labels(self._stream).inc(len(batch))
+        self._records_flushed_total.labels(self._stream).inc(len(batch))
         log.info("batch_flushed", count=len(batch), last_offset=last_offset)
 
     def _to_arrow(self, records: list[dict[str, object]]) -> pa.Table:

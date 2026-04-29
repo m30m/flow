@@ -29,10 +29,6 @@ class WorkerRunner:
         self._worker = worker
         self._maxlen = maxlen
         self._group = worker.name
-        self._records_read_total: Counter | None = None
-        self._records_emitted_total: Counter | None = None
-
-    def setup_metrics(self) -> None:
         self._records_read_total = Counter(
             "deeterflow_worker_records_read_total",
             "Records consumed from the input stream",
@@ -95,10 +91,8 @@ class WorkerRunner:
                 self._worker.input_stream, self._group, *[e[0] for e in entries]
             )
 
-            if self._records_read_total is not None:
-                self._records_read_total.labels(self._worker.name).inc(len(entries))
-            if self._records_emitted_total is not None:
-                self._records_emitted_total.labels(self._worker.name).inc(emitted)
+            self._records_read_total.labels(self._worker.name).inc(len(entries))
+            self._records_emitted_total.labels(self._worker.name).inc(emitted)
 
             if emitted:
                 log.info(

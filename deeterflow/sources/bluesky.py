@@ -30,10 +30,6 @@ class BlueskyFirehoseSource:
     def __init__(self, url: str | None = None) -> None:
         base = url or settings.bluesky_jetstream_url
         self._url = f"{base}?wantedCollections={_POST_COLLECTION}"
-        self._records_total: Counter | None = None
-        self._reconnects_total: Counter | None = None
-
-    def setup_metrics(self) -> None:
         self._records_total = Counter(
             "deeterflow_ingest_records_total",
             "Posts written to the Redis stream by the ingestor",
@@ -50,13 +46,11 @@ class BlueskyFirehoseSource:
                     msg = json.loads(raw)
                     post = self._parse(msg)
                     if post is not None:
-                        if self._records_total is not None:
-                            self._records_total.inc()
+                        self._records_total.inc()
                         yield post
             except websockets.ConnectionClosed:
                 log.warning("jetstream_disconnected")
-                if self._reconnects_total is not None:
-                    self._reconnects_total.inc()
+                self._reconnects_total.inc()
                 continue
 
     def _parse(self, msg: dict[str, Any]) -> BlueskyPost | None:
