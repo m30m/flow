@@ -27,10 +27,11 @@ class StreamBatcher:
     successful S3 write the offset is committed (SET). On restart
     we resume from that offset — no consumer groups, no PEL.
 
-    If the offset key is missing we start from '0-0' (replay the full
-    stream). Since Parquet filenames embed the first/last stream
-    offsets, re-flushing an already-written range produces a duplicate
-    file with the same name, which is idempotent on S3.
+    At-least-once delivery: if the process crashes after the S3 write
+    but before the cursor commit, the next run re-reads an overlapping
+    range and writes a new file covering a superset of the previous
+    batch. This produces duplicate records across files. Training
+    consumers must deduplicate on record_id before use.
     """
 
     def __init__(

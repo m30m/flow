@@ -65,5 +65,6 @@ Each arrow is a `Worker`. Each box is a Redis stream that is also being flushed 
 
 - **Point-in-time correctness is best-effort.** Event-time windowing handles the common case; arbitrary backfills that recompute history are not guaranteed bit-identical.
 - **Cashtag extraction is regex-based.** A ticker-universe filter runs as a DQ step, but long-tail false positives are expected.
-- **Single-node Redis** is the throughput ceiling and a single point of failure. The consumer-group model is chosen so the swap to Kafka/Kinesis is mechanical.
+- **S3 batcher is at-least-once.** If the process crashes after writing a Parquet file but before committing the cursor, the next run re-reads an overlapping range and writes a new file. Records in the overlap appear in multiple files. Training queries must deduplicate on `record_id`.
+- **Single-node Redis** is the throughput ceiling and a single point of failure. The swap to Kafka/Kinesis is mechanical.
 - **The triage agent is non-deterministic** and advisory. Detection is deterministic.
