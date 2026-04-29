@@ -12,6 +12,10 @@ dependencies = [
     "structlog>=24.4",
     "typer>=0.12",
     "websockets>=13.0",
+    "boto3>=1.35",
+    "pyarrow>=17.0",
+    "duckdb>=1.5.2",
+    "pytz>=2026.1.post1",
 ]
 
 [project.optional-dependencies]

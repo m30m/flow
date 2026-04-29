@@ -5,9 +5,12 @@ import redis.asyncio as redis
 import structlog
 import typer
 
+from deeterflow.schemas.bluesky import BlueskyPost
 from deeterflow.settings import settings
 from deeterflow.sources.bluesky import BlueskyFirehoseSource
+from deeterflow.storage.batcher import StreamBatcher
 from deeterflow.storage.redis_stream import RedisStreamWriter
+from deeterflow.storage.s3 import S3Writer
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -58,6 +61,39 @@ async def _run() -> None:
                 log.info("ingest_progress", count=count, last_offset=last_offset)
     finally:
         log.info("ingest_stopped", count=count, last_offset=last_offset)
+        await client.aclose()
+
+
+@app.command("batch")
+def batch() -> None:
+    """Flush Redis stream to Parquet on S3 (MinIO in dev)."""
+    _setup_logging()
+    asyncio.run(_run_batcher())
+
+
+async def _run_batcher() -> None:
+    client = redis.from_url(settings.redis_url, decode_responses=True)
+    s3 = S3Writer(
+        bucket=settings.s3_bucket,
+        endpoint_url=settings.s3_endpoint_url,
+        access_key=settings.s3_access_key,
+        secret_key=settings.s3_secret_key,
+        region=settings.s3_region,
+    )
+    batcher = StreamBatcher(
+        redis_client=client,
+        s3=s3,
+        stream_key=BlueskyFirehoseSource.output_stream,
+        arrow_schema=BlueskyPost.arrow_schema,
+        group=settings.batcher_consumer_group,
+        consumer=settings.batcher_consumer_name,
+        bucket=settings.s3_bucket,
+        flush_size=settings.batcher_flush_size,
+        flush_interval=settings.batcher_flush_interval,
+    )
+    try:
+        await batcher.run()
+    finally:
         await client.aclose()
 
 
