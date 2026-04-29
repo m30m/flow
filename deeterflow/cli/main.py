@@ -12,6 +12,8 @@ from deeterflow.sources.bluesky import BlueskyFirehoseSource
 from deeterflow.storage.batcher import StreamBatcher
 from deeterflow.storage.iceberg_writer import IcebergWriter, build_catalog
 from deeterflow.storage.redis_stream import RedisStreamWriter
+from deeterflow.workers.cashtag import CashtagMentionWorker
+from deeterflow.workers.runner import WorkerRunner
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -102,6 +104,27 @@ def _run_batcher() -> None:
     )
     try:
         batcher.run()
+    finally:
+        client.close()
+
+
+@app.command("run-worker")
+def run_worker(
+    worker_name: str = typer.Argument(
+        "cashtag",
+        help="Worker to run. Currently only 'cashtag' is supported.",
+    ),
+) -> None:
+    """Run a derived-signal worker (reads one Redis stream, writes another)."""
+    _setup_logging()
+    if worker_name != "cashtag":
+        typer.echo(f"Unknown worker: {worker_name}", err=True)
+        raise typer.Exit(1)
+    client = redis.from_url(settings.redis_url, decode_responses=True)
+    worker = CashtagMentionWorker()
+    runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)
+    try:
+        runner.run()
     finally:
         client.close()
 
