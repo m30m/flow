@@ -14,10 +14,6 @@ log = structlog.get_logger(__name__)
 
 _POST_COLLECTION = "app.bsky.feed.post"
 
-_records_total: Counter | None = None
-_reconnects_total: Counter | None = None
-
-
 class BlueskyFirehoseSource:
     """Bluesky Jetstream consumer.
 
@@ -31,21 +27,21 @@ class BlueskyFirehoseSource:
     output_stream: ClassVar[str] = "stream:bluesky_posts"
     schema: ClassVar[type[BlueskyPost]] = BlueskyPost
 
-    @staticmethod
-    def setup_metrics() -> None:
-        global _records_total, _reconnects_total
-        _records_total = Counter(
-            "deeterflow_ingest_records_total",
-            "Posts written to the Redis stream by the ingestor",
-        )
-        _reconnects_total = Counter(
-            "deeterflow_ingest_reconnects_total",
-            "WebSocket reconnections to Jetstream",
-        )
-
     def __init__(self, url: str | None = None) -> None:
         base = url or settings.bluesky_jetstream_url
         self._url = f"{base}?wantedCollections={_POST_COLLECTION}"
+        self._records_total: Counter | None = None
+        self._reconnects_total: Counter | None = None
+
+    def setup_metrics(self) -> None:
+        self._records_total = Counter(
+            "deeterflow_ingest_records_total",
+            "Posts written to the Redis stream by the ingestor",
+        )
+        self._reconnects_total = Counter(
+            "deeterflow_ingest_reconnects_total",
+            "WebSocket reconnections to Jetstream",
+        )
 
     async def stream(self) -> AsyncIterator[BlueskyPost]:
         async for ws in websockets.connect(self._url, max_size=2**20, ping_interval=20):
@@ -54,13 +50,13 @@ class BlueskyFirehoseSource:
                     msg = json.loads(raw)
                     post = self._parse(msg)
                     if post is not None:
-                        if _records_total is not None:
-                            _records_total.inc()
+                        if self._records_total is not None:
+                            self._records_total.inc()
                         yield post
             except websockets.ConnectionClosed:
                 log.warning("jetstream_disconnected")
-                if _reconnects_total is not None:
-                    _reconnects_total.inc()
+                if self._reconnects_total is not None:
+                    self._reconnects_total.inc()
                 continue
 
     def _parse(self, msg: dict[str, Any]) -> BlueskyPost | None:

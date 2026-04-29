@@ -44,7 +44,6 @@ def ingest_bluesky(
 ) -> None:
     """Stream the Bluesky Jetstream into Redis."""
     _setup_logging()
-    BlueskyFirehoseSource.setup_metrics()
     start_metrics_server(metrics_port)
     asyncio.run(_run())
 
@@ -52,6 +51,7 @@ def ingest_bluesky(
 async def _run() -> None:
     log = structlog.get_logger("ingest")
     source = BlueskyFirehoseSource()
+    source.setup_metrics()
     client = aioredis.from_url(settings.redis_url)
     writer = RedisStreamWriter(client, source.output_stream, settings.redis_stream_maxlen)
     log.info(
@@ -89,7 +89,6 @@ def batch(
         known = ", ".join(sorted(STREAM_REGISTRY))
         typer.echo(f"Unknown stream '{stream}'. Registered: {known}", err=True)
         raise typer.Exit(1)
-    StreamBatcher.setup_metrics()
     start_metrics_server(metrics_port)
     record_class, table_name = STREAM_REGISTRY[stream]
     client = redis.from_url(settings.redis_url, decode_responses=True)
@@ -118,6 +117,7 @@ def batch(
         flush_size=settings.batcher_flush_size,
         flush_interval=settings.batcher_flush_interval,
     )
+    batcher.setup_metrics()
     try:
         batcher.run()
     finally:
@@ -139,11 +139,11 @@ def run_worker(
     if worker_name != "cashtag":
         typer.echo(f"Unknown worker: {worker_name}", err=True)
         raise typer.Exit(1)
-    WorkerRunner.setup_metrics()
     start_metrics_server(metrics_port)
     client = redis.from_url(settings.redis_url, decode_responses=True)
     worker = CashtagMentionWorker()
     runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)
+    runner.setup_metrics()
     try:
         runner.run()
     finally:

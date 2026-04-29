@@ -12,10 +12,6 @@ _BATCH_SIZE = 200
 _BLOCK_MS = 1000
 _CONSUMER_NAME = "singleton"
 
-_records_read_total: Counter | None = None
-_records_emitted_total: Counter | None = None
-
-
 class WorkerRunner:
     """Drives any Worker implementation: reads input stream, calls
     process(), writes outputs, acknowledges the batch.
@@ -28,25 +24,25 @@ class WorkerRunner:
     giving at-least-once delivery on both the read and the write side.
     """
 
-    @staticmethod
-    def setup_metrics() -> None:
-        global _records_read_total, _records_emitted_total
-        _records_read_total = Counter(
-            "deeterflow_worker_records_read_total",
-            "Records consumed from the input stream",
-            ["worker"],
-        )
-        _records_emitted_total = Counter(
-            "deeterflow_worker_records_emitted_total",
-            "Records written to the output stream",
-            ["worker"],
-        )
-
     def __init__(self, redis_client: redis.Redis, worker: Worker, maxlen: int) -> None:
         self._redis = redis_client
         self._worker = worker
         self._maxlen = maxlen
         self._group = worker.name
+        self._records_read_total: Counter | None = None
+        self._records_emitted_total: Counter | None = None
+
+    def setup_metrics(self) -> None:
+        self._records_read_total = Counter(
+            "deeterflow_worker_records_read_total",
+            "Records consumed from the input stream",
+            ["worker"],
+        )
+        self._records_emitted_total = Counter(
+            "deeterflow_worker_records_emitted_total",
+            "Records written to the output stream",
+            ["worker"],
+        )
 
     def _ensure_group(self) -> None:
         try:
@@ -99,10 +95,10 @@ class WorkerRunner:
                 self._worker.input_stream, self._group, *[e[0] for e in entries]
             )
 
-            if _records_read_total is not None:
-                _records_read_total.labels(self._worker.name).inc(len(entries))
-            if _records_emitted_total is not None:
-                _records_emitted_total.labels(self._worker.name).inc(emitted)
+            if self._records_read_total is not None:
+                self._records_read_total.labels(self._worker.name).inc(len(entries))
+            if self._records_emitted_total is not None:
+                self._records_emitted_total.labels(self._worker.name).inc(emitted)
 
             if emitted:
                 log.info(
