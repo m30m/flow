@@ -97,9 +97,10 @@ con.execute("""
     SET s3_url_style='path';
     SET s3_access_key_id='minioadmin';
     SET s3_secret_access_key='minioadmin';
+    SET unsafe_enable_version_guessing=true;
 """)
-rel = con.execute("SELECT * FROM iceberg_scan('s3://deeterflow/deeterflow/mentions') LIMIT 20")
-print(rel.fetchdf())
+rows = con.execute("SELECT * FROM iceberg_scan('s3://deeterflow/warehouse/deeterflow/bluesky_posts') LIMIT 20").fetchall()
+print(rows)
 ```
 
 ---
