@@ -1,6 +1,5 @@
 import time
 from datetime import datetime
-from typing import Any
 
 import orjson
 import pyarrow as pa
@@ -11,6 +10,10 @@ from deeterflow.schemas.base import BaseRecord
 from deeterflow.storage.iceberg_writer import IcebergWriter
 
 log = structlog.get_logger(__name__)
+
+# A single entry returned by XREAD: (entry_id, fields).
+# Fields are str→str because the client is opened with decode_responses=True.
+_StreamEntry = tuple[str, dict[str, str]]
 
 
 class StreamBatcher:
@@ -61,8 +64,8 @@ class StreamBatcher:
                 except Exception:
                     log.exception("flush_failed", count=len(batch))
 
-    def _collect_batch(self, cursor: str) -> tuple[list[tuple[Any, Any]], str]:
-        collected: list[tuple[Any, Any]] = []
+    def _collect_batch(self, cursor: str) -> tuple[list[_StreamEntry], str]:
+        collected: list[_StreamEntry] = []
         deadline = time.monotonic() + self._flush_interval
         while len(collected) < self._flush_size:
             remaining = deadline - time.monotonic()
@@ -80,12 +83,12 @@ class StreamBatcher:
                 cursor = entries[-1][0]
         return collected, cursor
 
-    def _flush(self, batch: list[tuple[Any, Any]], last_offset: str) -> None:
-        raw_records = [orjson.loads(item[1]["data"]) for item in batch]
+    def _flush(self, batch: list[_StreamEntry], last_offset: str) -> None:
+        raw_records: list[dict[str, object]] = [orjson.loads(item[1]["data"]) for item in batch]
         self._iceberg.append(self._to_arrow(raw_records), last_offset)
         log.info("batch_flushed", count=len(batch), last_offset=last_offset)
 
-    def _to_arrow(self, records: list[dict[str, Any]]) -> pa.Table:
+    def _to_arrow(self, records: list[dict[str, object]]) -> pa.Table:
         for r in records:
             for field in ("event_time", "ingested_at"):
                 v = r.get(field)
