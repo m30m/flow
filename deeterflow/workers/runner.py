@@ -6,22 +6,14 @@ from prometheus_client import Counter
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.workers.base import Worker
 
-_records_read_total = Counter(
-    "deeterflow_worker_records_read_total",
-    "Records consumed from the input stream",
-    ["worker"],
-)
-_records_emitted_total = Counter(
-    "deeterflow_worker_records_emitted_total",
-    "Records written to the output stream",
-    ["worker"],
-)
-
 log = structlog.get_logger(__name__)
 
 _BATCH_SIZE = 200
 _BLOCK_MS = 1000
 _CONSUMER_NAME = "singleton"
+
+_records_read_total: Counter | None = None
+_records_emitted_total: Counter | None = None
 
 
 class WorkerRunner:
@@ -35,6 +27,20 @@ class WorkerRunner:
     crash (XREADGROUP with id "0") before switching to new ones (id ">"),
     giving at-least-once delivery on both the read and the write side.
     """
+
+    @staticmethod
+    def setup_metrics() -> None:
+        global _records_read_total, _records_emitted_total
+        _records_read_total = Counter(
+            "deeterflow_worker_records_read_total",
+            "Records consumed from the input stream",
+            ["worker"],
+        )
+        _records_emitted_total = Counter(
+            "deeterflow_worker_records_emitted_total",
+            "Records written to the output stream",
+            ["worker"],
+        )
 
     def __init__(self, redis_client: redis.Redis, worker: Worker, maxlen: int) -> None:
         self._redis = redis_client
@@ -93,8 +99,10 @@ class WorkerRunner:
                 self._worker.input_stream, self._group, *[e[0] for e in entries]
             )
 
-            _records_read_total.labels(self._worker.name).inc(len(entries))
-            _records_emitted_total.labels(self._worker.name).inc(emitted)
+            if _records_read_total is not None:
+                _records_read_total.labels(self._worker.name).inc(len(entries))
+            if _records_emitted_total is not None:
+                _records_emitted_total.labels(self._worker.name).inc(emitted)
 
             if emitted:
                 log.info(
