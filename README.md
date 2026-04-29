@@ -62,8 +62,9 @@ uv sync
 # Ingest Bluesky posts into Redis (Ctrl-C to stop)
 uv run deeterflow ingest-bluesky
 
-# In a second terminal: flush Redis → Iceberg on MinIO
-uv run deeterflow batch
+# In a second terminal: flush Redis → Iceberg on MinIO (one process per stream)
+uv run deeterflow batch stream:bluesky_posts
+uv run deeterflow batch stream:mentions  # in a fourth terminal, after run-worker is producing
 
 # In a third terminal: run the cashtag extraction worker
 uv run deeterflow run-worker cashtag
@@ -121,5 +122,6 @@ print(rel.fetchdf())
 - **Point-in-time correctness is best-effort.** Event-time windowing handles the common case; arbitrary backfills that recompute history are not guaranteed bit-identical.
 - **Cashtag extraction is regex-based.** A ticker-universe filter runs as a DQ step, but long-tail false positives are expected.
 - **S3 batcher is at-least-once.** If the process crashes after writing a Parquet file but before committing the cursor, the next run re-reads an overlapping range and writes a new file. Records in the overlap appear in multiple files. Training queries must deduplicate on `record_id`.
+- **Parallel batchers contend on the SQLite catalog.** Running two `batch` processes simultaneously (e.g. one per stream) both write to `catalog.db` on every flush. SQLite serializes writes at the file level; the default 5-second busy timeout means a collision during a flush raises `OperationalError`. With 30-second flush intervals this is unlikely but not impossible. Use staggered start times in dev; swap to a Postgres catalog for production.
 - **Single-node Redis** is the throughput ceiling and a single point of failure. The swap to Kafka/Kinesis is mechanical.
 - **The triage agent is non-deterministic** and advisory. Detection is deterministic.

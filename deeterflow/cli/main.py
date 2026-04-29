@@ -75,7 +75,6 @@ async def _run() -> None:
 @app.command("batch")
 def batch(
     stream: str = typer.Argument(
-        "stream:bluesky_posts",
         help="Redis stream key to flush. Must be registered in STREAM_REGISTRY.",
     ),
     metrics_port: int = typer.Option(
