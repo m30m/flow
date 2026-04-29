@@ -12,6 +12,13 @@ _BATCH_SIZE = 200
 _BLOCK_MS = 1000
 _CONSUMER_NAME = "singleton"
 
+# Prometheus counters are global singletons — registered once on the first
+# WorkerRunner instantiation, then reused. Keeping them here avoids
+# registration at import time while still allowing multiple instances.
+_records_read_total: Counter | None = None
+_records_emitted_total: Counter | None = None
+
+
 class WorkerRunner:
     """Drives any Worker implementation: reads input stream, calls
     process(), writes outputs, acknowledges the batch.
@@ -25,20 +32,24 @@ class WorkerRunner:
     """
 
     def __init__(self, redis_client: redis.Redis, worker: Worker, maxlen: int) -> None:
+        global _records_read_total, _records_emitted_total
         self._redis = redis_client
         self._worker = worker
         self._maxlen = maxlen
         self._group = worker.name
-        self._records_read_total = Counter(
-            "deeterflow_worker_records_read_total",
-            "Records consumed from the input stream",
-            ["worker"],
-        )
-        self._records_emitted_total = Counter(
-            "deeterflow_worker_records_emitted_total",
-            "Records written to the output stream",
-            ["worker"],
-        )
+        if _records_read_total is None:
+            _records_read_total = Counter(
+                "deeterflow_worker_records_read_total",
+                "Records consumed from the input stream",
+                ["worker"],
+            )
+            _records_emitted_total = Counter(
+                "deeterflow_worker_records_emitted_total",
+                "Records written to the output stream",
+                ["worker"],
+            )
+        self._records_read_total = _records_read_total
+        self._records_emitted_total = _records_emitted_total
 
     def _ensure_group(self) -> None:
         try:

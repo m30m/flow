@@ -16,6 +16,13 @@ log = structlog.get_logger(__name__)
 # Fields are str→str because the client is opened with decode_responses=True.
 _StreamEntry = tuple[str, dict[str, str]]
 
+# Prometheus metrics are global singletons — registered once on first
+# StreamBatcher instantiation, reused thereafter.
+_records_flushed_total: Counter | None = None
+_flush_duration_seconds: Histogram | None = None
+_flush_errors_total: Counter | None = None
+
+
 class StreamBatcher:
     """Reads a Redis stream and commits Parquet to an Iceberg table.
 
@@ -44,21 +51,26 @@ class StreamBatcher:
         self._schema = record_class.arrow_schema
         self._flush_size = flush_size
         self._flush_interval = flush_interval
-        self._records_flushed_total = Counter(
-            "deeterflow_batcher_records_flushed_total",
-            "Records committed to Iceberg",
-            ["stream"],
-        )
-        self._flush_duration_seconds = Histogram(
-            "deeterflow_batcher_flush_duration_seconds",
-            "Wall time to commit one batch to Iceberg, in seconds",
-            ["stream"],
-        )
-        self._flush_errors_total = Counter(
-            "deeterflow_batcher_flush_errors_total",
-            "Iceberg commit failures",
-            ["stream"],
-        )
+        global _records_flushed_total, _flush_duration_seconds, _flush_errors_total
+        if _records_flushed_total is None:
+            _records_flushed_total = Counter(
+                "deeterflow_batcher_records_flushed_total",
+                "Records committed to Iceberg",
+                ["stream"],
+            )
+            _flush_duration_seconds = Histogram(
+                "deeterflow_batcher_flush_duration_seconds",
+                "Wall time to commit one batch to Iceberg, in seconds",
+                ["stream"],
+            )
+            _flush_errors_total = Counter(
+                "deeterflow_batcher_flush_errors_total",
+                "Iceberg commit failures",
+                ["stream"],
+            )
+        self._records_flushed_total = _records_flushed_total
+        self._flush_duration_seconds = _flush_duration_seconds
+        self._flush_errors_total = _flush_errors_total
 
     def run(self) -> None:
         self._iceberg.setup()

@@ -105,6 +105,26 @@ print(rows)
 
 ---
 
+## Running tests
+
+```bash
+uv sync --extra dev
+uv run pytest tests/ -v
+```
+
+The test suite has two layers:
+
+| Layer | Files | External deps |
+|---|---|---|
+| Unit | `test_cashtag_worker.py` | None — pure Python |
+| Integration | `test_worker_runner.py` | Docker (Redis via testcontainers) |
+
+Integration tests spin up a throwaway Redis container automatically; Docker must be running. They test consumer group behaviour end-to-end: message delivery, acknowledgement, and pending-entry recovery on restart.
+
+The batcher and Iceberg writer are not covered by automated tests — they require MinIO in addition to Redis, which is too heavy for CI. Test them manually with `docker compose up -d` and the commands in the **Running locally** section above.
+
+---
+
 ## Non-goals
 
 - A trading model. The pipeline ends at a feature row.
