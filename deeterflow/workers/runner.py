@@ -1,10 +1,9 @@
-from typing import Any
-
 import orjson
 import redis
 import structlog
 
 from deeterflow.schemas.base import BaseRecord
+from deeterflow.workers.base import Worker
 
 log = structlog.get_logger(__name__)
 
@@ -23,7 +22,7 @@ class WorkerRunner:
     the input read and the output write.
     """
 
-    def __init__(self, redis_client: redis.Redis, worker: Any, maxlen: int) -> None:
+    def __init__(self, redis_client: redis.Redis, worker: Worker, maxlen: int) -> None:
         self._redis = redis_client
         self._worker = worker
         self._maxlen = maxlen
