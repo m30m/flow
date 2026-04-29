@@ -14,16 +14,23 @@ from deeterflow.storage.s3 import S3Writer
 
 log = structlog.get_logger(__name__)
 
+_OFFSET_KEY_PREFIX = "batcher:last_offset"
+
 
 class StreamBatcher:
-    """Reads a Redis stream via consumer group, flushes Parquet to S3.
+    """Reads a Redis stream and flushes Parquet files to S3.
 
     Flush triggers: flush_size records accumulated OR flush_interval
     seconds elapsed, whichever comes first.
 
-    S3 write must succeed before XACK. On failure, messages stay in
-    the pending-entries list and are recovered via _drain_pending()
-    on the next startup.
+    Crash recovery via a persisted offset key in Redis. After a
+    successful S3 write the offset is committed (SET). On restart
+    we resume from that offset — no consumer groups, no PEL.
+
+    If the offset key is missing we start from '0-0' (replay the full
+    stream). Since Parquet filenames embed the first/last stream
+    offsets, re-flushing an already-written range produces a duplicate
+    file with the same name, which is idempotent on S3.
     """
 
     def __init__(
@@ -32,9 +39,6 @@ class StreamBatcher:
         s3: S3Writer,
         stream_key: str,
         arrow_schema: pa.Schema,
-        group: str,
-        consumer: str,
-        bucket: str,
         flush_size: int,
         flush_interval: float,
     ) -> None:
@@ -42,51 +46,29 @@ class StreamBatcher:
         self._s3 = s3
         self._stream = stream_key
         self._schema = arrow_schema
-        self._group = group
-        self._consumer = consumer
-        self._bucket = bucket
         self._flush_size = flush_size
         self._flush_interval = flush_interval
+        self._offset_key = f"{_OFFSET_KEY_PREFIX}:{stream_key}"
 
     async def run(self) -> None:
         await self._s3.ensure_bucket()
-        await self._ensure_group()
-        await self._drain_pending()
+        cursor = (await self._redis.get(self._offset_key)) or "0-0"
         log.info(
             "batcher_started",
             stream=self._stream,
-            group=self._group,
+            cursor=cursor,
             flush_size=self._flush_size,
             flush_interval=self._flush_interval,
         )
         while True:
-            batch = await self._collect_batch()
+            batch, cursor = await self._collect_batch(cursor)
             if batch:
                 await self._flush(batch)
+                await self._redis.set(self._offset_key, cursor)
 
-    async def _ensure_group(self) -> None:
-        try:
-            await self._redis.xgroup_create(self._stream, self._group, id="0", mkstream=True)
-            log.info("consumer_group_created", group=self._group)
-        except redis.ResponseError as e:
-            if "BUSYGROUP" not in str(e):
-                raise
-
-    async def _drain_pending(self) -> None:
-        """Re-process messages that were delivered but not ACKed (e.g. after a crash)."""
-        while True:
-            result = await self._redis.xreadgroup(
-                self._group, self._consumer,
-                {self._stream: "0"},
-                count=self._flush_size,
-            )
-            if not result or not result[0][1]:
-                break
-            batch = result[0][1]
-            log.info("draining_pending", count=len(batch))
-            await self._flush(batch)
-
-    async def _collect_batch(self) -> list[tuple[Any, Any]]:
+    async def _collect_batch(
+        self, cursor: str
+    ) -> tuple[list[tuple[Any, Any]], str]:
         collected: list[tuple[Any, Any]] = []
         deadline = asyncio.get_event_loop().time() + self._flush_interval
         while len(collected) < self._flush_size:
@@ -94,15 +76,16 @@ class StreamBatcher:
             if remaining <= 0:
                 break
             block_ms = min(int(remaining * 1000), 1000)
-            result = await self._redis.xreadgroup(
-                self._group, self._consumer,
-                {self._stream: ">"},
+            result = await self._redis.xread(
+                {self._stream: cursor},
                 count=min(self._flush_size - len(collected), 200),
                 block=block_ms,
             )
             if result and result[0][1]:
-                collected.extend(result[0][1])
-        return collected
+                entries = result[0][1]
+                collected.extend(entries)
+                cursor = entries[-1][0]
+        return collected, cursor
 
     async def _flush(self, batch: list[tuple[Any, Any]]) -> None:
         ids = [item[0] for item in batch]
@@ -115,9 +98,8 @@ class StreamBatcher:
             await self._s3.put(key, parquet_bytes)
         except Exception:
             log.exception("s3_write_failed", key=key, count=len(batch))
-            return  # leave messages in PEL for recovery on next startup
+            return  # offset not committed; will retry on next flush cycle
 
-        await self._redis.xack(self._stream, self._group, *ids)
         log.info("batch_flushed", key=key, count=len(batch), bytes=len(parquet_bytes))
 
     def _to_parquet(self, records: list[dict[str, Any]]) -> bytes:

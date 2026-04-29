@@ -85,9 +85,6 @@ async def _run_batcher() -> None:
         s3=s3,
         stream_key=BlueskyFirehoseSource.output_stream,
         arrow_schema=BlueskyPost.arrow_schema,
-        group=settings.batcher_consumer_group,
-        consumer=settings.batcher_consumer_name,
-        bucket=settings.s3_bucket,
         flush_size=settings.batcher_flush_size,
         flush_interval=settings.batcher_flush_interval,
     )

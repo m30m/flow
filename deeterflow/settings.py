@@ -21,8 +21,6 @@ class Settings(BaseSettings):
 
     batcher_flush_size: int = 500
     batcher_flush_interval: float = 30.0
-    batcher_consumer_group: str = "batcher"
-    batcher_consumer_name: str = "batcher-1"
 
     code_sha: str = "dev"
     log_level: str = "INFO"
