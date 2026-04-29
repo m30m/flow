@@ -12,8 +12,7 @@ class BaseRecord(BaseModel):
 
     Every record — whether from a raw source or a derived signal worker —
     carries these fields. Together they make any row traceable back to
-    the exact worker, code version, and upstream stream positions that
-    produced it.
+    the exact worker and code version that produced it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -60,20 +59,9 @@ class BaseRecord(BaseModel):
             "and re-process when logic changes."
         )
     )
-    upstream_offsets: dict[str, str] = Field(
-        default_factory=dict,
-        description=(
-            "Maps each input Redis stream name to the stream offset of "
-            "the last message consumed to produce this record. "
-            "Empty for source records (no upstream). "
-            "For derived workers, enables exact replay: given a record, "
-            "you can locate the precise upstream messages that produced it."
-        ),
-    )
 
     # Shared schema fragments. Subclasses extend these to build their
-    # full storage schemas. upstream_offsets is excluded: source records
-    # always have {}, and derived records include it in their own schemas.
+    # full storage schemas.
     base_arrow_fields: ClassVar[list[pa.Field]] = [
         pa.field("record_id", pa.string(), nullable=False),
         pa.field("event_time", pa.timestamp("us", tz="UTC"), nullable=False),
