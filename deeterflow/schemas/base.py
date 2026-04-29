@@ -3,6 +3,7 @@ from typing import ClassVar
 
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field
+from pyiceberg.partitioning import PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.types import NestedField, StringType, TimestamptzType
 
@@ -59,6 +60,13 @@ class BaseRecord(BaseModel):
             "and re-process when logic changes."
         )
     )
+
+    # Every concrete subclass must define these three ClassVars.
+    # Declared here so that type[BaseRecord] is sufficient to drive
+    # IcebergWriter and StreamBatcher without extra casts.
+    arrow_schema: ClassVar[pa.Schema]
+    iceberg_schema: ClassVar[Schema]
+    iceberg_partition_spec: ClassVar[PartitionSpec]
 
     # Shared schema fragments. Subclasses extend these to build their
     # full storage schemas.

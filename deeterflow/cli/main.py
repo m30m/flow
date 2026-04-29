@@ -6,7 +6,7 @@ import redis.asyncio as aioredis
 import structlog
 import typer
 
-from deeterflow.schemas.bluesky import BlueskyPost
+from deeterflow.registry import STREAM_REGISTRY
 from deeterflow.settings import settings
 from deeterflow.sources.bluesky import BlueskyFirehoseSource
 from deeterflow.storage.batcher import StreamBatcher
@@ -68,13 +68,19 @@ async def _run() -> None:
 
 
 @app.command("batch")
-def batch() -> None:
-    """Flush Redis stream to Iceberg on S3 (MinIO in dev)."""
+def batch(
+    stream: str = typer.Argument(
+        "stream:bluesky_posts",
+        help="Redis stream key to flush. Must be registered in STREAM_REGISTRY.",
+    ),
+) -> None:
+    """Flush a Redis stream to its Iceberg table on S3 (MinIO in dev)."""
     _setup_logging()
-    _run_batcher()
-
-
-def _run_batcher() -> None:
+    if stream not in STREAM_REGISTRY:
+        known = ", ".join(sorted(STREAM_REGISTRY))
+        typer.echo(f"Unknown stream '{stream}'. Registered: {known}", err=True)
+        raise typer.Exit(1)
+    record_class, table_name = STREAM_REGISTRY[stream]
     client = redis.from_url(settings.redis_url, decode_responses=True)
     catalog = build_catalog(
         catalog_uri=settings.iceberg_catalog_uri,
@@ -86,9 +92,8 @@ def _run_batcher() -> None:
     iceberg = IcebergWriter(
         catalog=catalog,
         namespace=settings.iceberg_namespace,
-        table_name="bluesky_posts",
-        iceberg_schema=BlueskyPost.iceberg_schema,
-        partition_spec=BlueskyPost.iceberg_partition_spec,
+        table_name=table_name,
+        record_class=record_class,
         bucket=settings.s3_bucket,
         s3_endpoint=settings.s3_endpoint_url,
         s3_access_key=settings.s3_access_key,
@@ -97,8 +102,8 @@ def _run_batcher() -> None:
     batcher = StreamBatcher(
         redis_client=client,
         iceberg=iceberg,
-        stream_key=BlueskyFirehoseSource.output_stream,
-        arrow_schema=BlueskyPost.arrow_schema,
+        stream_key=stream,
+        record_class=record_class,
         flush_size=settings.batcher_flush_size,
         flush_interval=settings.batcher_flush_interval,
     )

@@ -4,9 +4,9 @@ import structlog
 from botocore.exceptions import ClientError
 from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.exceptions import NamespaceAlreadyExistsError, TableAlreadyExistsError
-from pyiceberg.partitioning import PartitionSpec
-from pyiceberg.schema import Schema
 from pyiceberg.table import Table
+
+from deeterflow.schemas.base import BaseRecord
 
 log = structlog.get_logger(__name__)
 
@@ -47,8 +47,7 @@ class IcebergWriter:
         catalog: SqlCatalog,
         namespace: str,
         table_name: str,
-        iceberg_schema: Schema,
-        partition_spec: PartitionSpec,
+        record_class: type[BaseRecord],
         bucket: str,
         s3_endpoint: str,
         s3_access_key: str,
@@ -57,8 +56,8 @@ class IcebergWriter:
         self._catalog = catalog
         self._namespace = namespace
         self._table_name = table_name
-        self._iceberg_schema = iceberg_schema
-        self._partition_spec = partition_spec
+        self._iceberg_schema = record_class.iceberg_schema
+        self._partition_spec = record_class.iceberg_partition_spec
         self._bucket = bucket
         self._s3_endpoint = s3_endpoint
         self._s3_access_key = s3_access_key

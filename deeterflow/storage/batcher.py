@@ -7,6 +7,7 @@ import pyarrow as pa
 import redis
 import structlog
 
+from deeterflow.schemas.base import BaseRecord
 from deeterflow.storage.iceberg_writer import IcebergWriter
 
 log = structlog.get_logger(__name__)
@@ -30,14 +31,14 @@ class StreamBatcher:
         redis_client: redis.Redis,
         iceberg: IcebergWriter,
         stream_key: str,
-        arrow_schema: pa.Schema,
+        record_class: type[BaseRecord],
         flush_size: int,
         flush_interval: float,
     ) -> None:
         self._redis = redis_client
         self._iceberg = iceberg
         self._stream = stream_key
-        self._schema = arrow_schema
+        self._schema = record_class.arrow_schema
         self._flush_size = flush_size
         self._flush_interval = flush_interval
 
