@@ -7,43 +7,66 @@ from deeterflow.workers.base import Worker
 
 log = structlog.get_logger(__name__)
 
-_CURSOR_KEY_PREFIX = "worker:last_offset"
 _BATCH_SIZE = 200
 _BLOCK_MS = 1000
+_CONSUMER_NAME = "singleton"
 
 
 class WorkerRunner:
     """Drives any Worker implementation: reads input stream, calls
-    process(), writes outputs, commits cursor.
+    process(), writes outputs, acknowledges the batch.
 
-    Cursor is stored as a Redis key so the worker resumes from where
-    it left off after a restart. Cursor advances only after all output
-    records for a batch are written — at-least-once delivery on both
-    the input read and the output write.
+    Offset tracking uses a Redis consumer group — the group's last-delivered
+    position is the cursor. No extra Redis keys are needed.
+
+    On startup the runner drains any unacknowledged messages from a previous
+    crash (XREADGROUP with id "0") before switching to new ones (id ">"),
+    giving at-least-once delivery on both the read and the write side.
     """
 
     def __init__(self, redis_client: redis.Redis, worker: Worker, maxlen: int) -> None:
         self._redis = redis_client
         self._worker = worker
         self._maxlen = maxlen
-        self._cursor_key = f"{_CURSOR_KEY_PREFIX}:{worker.input_stream}:{worker.name}"
+        self._group = worker.name
+
+    def _ensure_group(self) -> None:
+        try:
+            # id="0" so a brand-new group starts from the beginning of the stream
+            self._redis.xgroup_create(
+                self._worker.input_stream, self._group, id="0", mkstream=True
+            )
+        except redis.exceptions.ResponseError as exc:
+            if "BUSYGROUP" not in str(exc):
+                raise
 
     def run(self) -> None:
-        cursor: str = self._redis.get(self._cursor_key) or "0-0"
+        self._ensure_group()
         log.info(
             "worker_started",
             worker=self._worker.name,
             input=self._worker.input_stream,
             output=self._worker.output_stream,
-            cursor=cursor,
+            group=self._group,
         )
+
+        # Start by re-delivering any messages pending from a previous crash.
+        # Once the pending list is empty, switch to ">" for new messages.
+        pending_cursor: str | None = "0"
+
         while True:
-            result = self._redis.xread(
-                {self._worker.input_stream: cursor},
+            read_id = pending_cursor if pending_cursor is not None else ">"
+            result = self._redis.xreadgroup(
+                self._group,
+                _CONSUMER_NAME,
+                {self._worker.input_stream: read_id},
                 count=_BATCH_SIZE,
-                block=_BLOCK_MS,
+                block=None if pending_cursor is not None else _BLOCK_MS,
             )
+
             if not result or not result[0][1]:
+                if pending_cursor is not None:
+                    pending_cursor = None  # pending list drained, switch to live
                 continue
 
             entries = result[0][1]
@@ -53,8 +76,10 @@ class WorkerRunner:
                 for out in self._worker.process(record):
                     self._xadd(out)
                     emitted += 1
-            cursor = entries[-1][0]
-            self._redis.set(self._cursor_key, cursor)
+
+            self._redis.xack(
+                self._worker.input_stream, self._group, *[e[0] for e in entries]
+            )
 
             if emitted:
                 log.info(
@@ -62,7 +87,7 @@ class WorkerRunner:
                     worker=self._worker.name,
                     read=len(entries),
                     emitted=emitted,
-                    cursor=cursor,
+                    last_id=entries[-1][0],
                 )
 
     def _xadd(self, record: BaseRecord) -> None:
