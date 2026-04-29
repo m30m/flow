@@ -6,12 +6,7 @@ from pyiceberg.schema import Schema
 from pyiceberg.transforms import HourTransform
 from pyiceberg.types import ListType, NestedField, StringType
 
-from deeterflow.schemas.base import (
-    BASE_ARROW_FIELDS,
-    BASE_ICEBERG_FIELDS,
-    EVENT_TIME_FIELD_ID,
-    BaseRecord,
-)
+from deeterflow.schemas.base import BaseRecord
 
 
 class BlueskyPost(BaseRecord):
@@ -22,7 +17,7 @@ class BlueskyPost(BaseRecord):
     langs: list[str] = []
 
     arrow_schema: ClassVar[pa.Schema] = pa.schema([
-        *BASE_ARROW_FIELDS,
+        *BaseRecord.base_arrow_fields,
         pa.field("did", pa.string(), nullable=False),
         pa.field("rkey", pa.string(), nullable=False),
         pa.field("cid", pa.string(), nullable=False),
@@ -31,7 +26,7 @@ class BlueskyPost(BaseRecord):
     ])
 
     iceberg_schema: ClassVar[Schema] = Schema(
-        *BASE_ICEBERG_FIELDS,
+        *BaseRecord.base_iceberg_fields,
         NestedField(6, "did", StringType(), required=True),
         NestedField(7, "rkey", StringType(), required=True),
         NestedField(8, "cid", StringType(), required=True),
@@ -40,5 +35,5 @@ class BlueskyPost(BaseRecord):
     )
 
     iceberg_partition_spec: ClassVar[PartitionSpec] = PartitionSpec(
-        PartitionField(source_id=EVENT_TIME_FIELD_ID, field_id=1000, transform=HourTransform(), name="event_hour")
+        PartitionField(source_id=BaseRecord.event_time_field_id, field_id=1000, transform=HourTransform(), name="event_hour")
     )
