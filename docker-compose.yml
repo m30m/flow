@@ -92,6 +92,11 @@ services:
     profiles: ["pipeline"]
     command: ["run-worker", "cashtag", "--metrics-port", "9100"]
 
+  worker-keyword:
+    <<: *deeterflow
+    profiles: ["pipeline"]
+    command: ["run-worker", "keyword", "--metrics-port", "9100"]
+
   batcher-bluesky-posts:
     <<: *deeterflow
     profiles: ["pipeline"]
@@ -119,6 +124,20 @@ services:
       mc-init:
         condition: service_completed_successfully
     command: ["batch", "stream:mentions", "--metrics-port", "9100"]
+
+  batcher-keyword-posts:
+    <<: *deeterflow
+    profiles: ["pipeline"]
+    depends_on:
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      mc-init:
+        condition: service_completed_successfully
+    command: ["batch", "stream:keyword_posts", "--metrics-port", "9100"]
 
   # ── Observability (profile: "observability") ─────────────────────────
 
