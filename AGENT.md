@@ -30,10 +30,10 @@ deeterflow/
   schemas/         Record types (BaseRecord, BlueskyPost, Mention)
   sources/         External-feed consumers (BlueskyFirehoseSource)
   workers/         Derived-signal workers + Worker protocol + WorkerRunner
-  storage/         StreamBatcher, IcebergWriter, RedisStreamWriter
+  storage/         StreamBatcher, IcebergWriter, RedisStreamWriter, StreamDepthCollector
   cli/             Typer entrypoints (ingest-bluesky, batch, run-worker)
-  registry.py      stream key → (record class, table name)
-  metrics.py       start_metrics_server() — that's it; metrics live with their owners
+  registry.py      STREAM_REGISTRY, WORKER_REGISTRY, SOURCE_REGISTRY
+  metrics.py       setup_logging(), start_metrics_server(), setup() helper
   settings.py      pydantic-settings config (env-overridable)
 tests/             pytest, testcontainers
 ```
@@ -115,17 +115,24 @@ class SentimentWorker:
         )]
 ```
 
-**3. Register the output stream in `registry.py`** — so the batcher can flush it.
+**3. Register both the output stream and the worker class in `registry.py`.**
 
 ```python
+# Stream → (record class, Iceberg table name) — lets the batcher flush it
 STREAM_REGISTRY: dict[str, tuple[type[BaseRecord], str]] = {
     "stream:bluesky_posts": (BlueskyPost, "bluesky_posts"),
     "stream:mentions": (Mention, "mentions"),
     "stream:sentiment": (SentimentScore, "sentiment"),  # new
 }
+
+# Worker name → class — lets `run-worker sentiment` dispatch to it
+WORKER_REGISTRY: dict[str, type[Any]] = {
+    "cashtag": CashtagMentionWorker,
+    "sentiment": SentimentWorker,  # new
+}
 ```
 
-**4. Wire the CLI** — add a branch in `cli/main.py`'s `run_worker`. (Future: a worker registry.) Then:
+That's it. No changes to `cli/main.py`:
 
 ```bash
 uv run deeterflow run-worker sentiment
@@ -141,9 +148,9 @@ The `WorkerRunner` handles the Redis I/O, consumer group, cursor, and metrics. Y
 Same pattern, but reading from outside instead of from a stream:
 
 **1.** Define the record type in `schemas/` (same shape as above).
-**2.** Write the source class with `name`, `output_stream`, and an async `stream()` async-generator that yields records.
-**3.** Register the output stream in `registry.py`.
-**4.** Add a CLI command in `cli/main.py` that constructs the source and pumps records into Redis via `RedisStreamWriter`.
+**2.** Write the source class with `name`, `output_stream`, `schema`, and an async `stream()` async-generator that yields records.
+**3.** Register the output stream in `STREAM_REGISTRY` and the source class in `SOURCE_REGISTRY` (both in `registry.py`).
+**4.** Add a named CLI command in `cli/main.py` (e.g. `ingest-twitter`) that calls `SOURCE_REGISTRY["twitter"]()` and pumps records into Redis via `RedisStreamWriter`.
 
 `BlueskyFirehoseSource` (`sources/bluesky.py`) is the reference implementation. It owns its own ingest counter and reconnect counter — metrics live with whoever produces the data.
 
@@ -251,9 +258,21 @@ histogram_quantile(0.95, sum by (le, stream) (rate(deeterflow_batcher_flush_dura
 # Flush error count over last hour
 increase(deeterflow_batcher_flush_errors_total[1h])
 
+# Pipeline lag p50 / p95 (event_time → worker processing time)
+histogram_quantile(0.50, sum by (le, worker) (rate(deeterflow_pipeline_lag_seconds_bucket[5m])))
+histogram_quantile(0.95, sum by (le, worker) (rate(deeterflow_pipeline_lag_seconds_bucket[5m])))
+
+# Stream queue depth (updated every flush / batch cycle)
+deeterflow_stream_length{stream="stream:bluesky_posts"}
+deeterflow_stream_pending{stream="stream:mentions", group="cashtag_mentions"}
+
 # Process health
 up{job="deeterflow"}
 ```
+
+A Grafana dashboard covering all of the above is provisioned automatically at
+`ops/grafana/provisioning/dashboards/deeterflow.json` — available at
+http://localhost:3000 when running `docker compose --profile grafana`.
 
 ### Redis stream inspection
 
@@ -351,7 +370,9 @@ docker compose logs -f worker-cashtag --tail 50
 - **Iceberg field IDs must be unique and stable.** `BaseRecord` uses 1–5. Always start at 6 in subclasses. Don't reuse IDs after dropping a column.
 - **Batcher is at-least-once.** A crash between Parquet write and snapshot commit leaves orphaned files; the table is unchanged. Records can appear in multiple snapshots after recovery — training queries must dedup on `record_id`.
 - **Worker is at-least-once.** Output records can be written more than once if the worker crashes between `XADD` and `XACK`. Same dedup discipline applies.
-- **`STREAM_REGISTRY` is the single place to register a stream.** If `batch <stream>` complains about an unknown stream, it's because the stream isn't registered. Add it.
+- **`STREAM_REGISTRY` is the single place to register a stream.** If `batch <stream>` complains about an unknown stream, it's because the stream isn't registered. Add it. Likewise `WORKER_REGISTRY` for `run-worker` and `SOURCE_REGISTRY` for new ingest commands.
+- **Consumer names are the container hostname.** `WorkerRunner` uses `socket.gethostname()` as the Redis consumer name. Two replicas on different hosts each have their own PEL, so a replica restart only recovers its own pending messages. Cross-host recovery (a replica that died on another host) requires XAUTOCLAIM — not implemented; design for single-replica per worker for now.
+- **`stream_offset` is the standard log field for Redis cursor positions.** All log events that reference a Redis entry ID (batcher cursor, flush offset, ingest progress) use `stream_offset=`. Don't introduce `cursor=` or `last_id=`.
 - **Cashtag matching is uppercase-only** by design (`[A-Z]{1,5}`). Most legitimate cashtags are uppercase; lowercase introduces too many false positives.
 - **The CLI uses top-level imports.** Don't move them inside command functions — Prometheus' registry is initialised lazily per instance, so importing `BlueskyFirehoseSource` doesn't pollute the worker process's `/metrics`.
 
