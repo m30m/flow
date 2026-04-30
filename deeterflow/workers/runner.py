@@ -1,10 +1,11 @@
 import socket
+from datetime import UTC, datetime
 from typing import cast
 
 import orjson
 import redis
 import structlog
-from prometheus_client import REGISTRY, CollectorRegistry, Counter
+from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram
 
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.validation import build_invalid_records_counter, validate_stream_entries
@@ -14,6 +15,9 @@ log = structlog.get_logger(__name__)
 
 _BATCH_SIZE = 200
 _BLOCK_MS = 1000
+
+# Buckets cover sub-second (warm cache) through 10-minute (backfill lag).
+_LAG_BUCKETS = (0.5, 1, 5, 10, 30, 60, 120, 300, 600)
 
 
 class WorkerRunner:
@@ -50,6 +54,13 @@ class WorkerRunner:
             "deeterflow_worker_records_emitted_total",
             "Records written to the output stream",
             ["worker"],
+            registry=registry,
+        )
+        self._pipeline_lag_seconds = Histogram(
+            "deeterflow_pipeline_lag_seconds",
+            "Wall time from record event_time to processing in this worker, in seconds",
+            ["worker"],
+            buckets=_LAG_BUCKETS,
             registry=registry,
         )
         self._records_invalid_total = build_invalid_records_counter(registry)
@@ -104,6 +115,7 @@ class WorkerRunner:
                 for e in entries
             ]
             emitted = 0
+            now = datetime.now(UTC)
             for _entry_id, _fields, raw in validate_stream_entries(
                 entries_typed,
                 record_class=self._worker.input_schema,
@@ -112,6 +124,8 @@ class WorkerRunner:
                 stream=self._worker.input_stream,
             ):
                 record = self._worker.input_schema.model_validate(raw)
+                lag = (now - record.event_time).total_seconds()
+                self._pipeline_lag_seconds.labels(self._worker.name).observe(lag)
                 for out in self._worker.process(record):
                     self._xadd(out)
                     emitted += 1
