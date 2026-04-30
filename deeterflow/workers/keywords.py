@@ -1,7 +1,6 @@
 import re
 from typing import ClassVar, cast
 import numpy as np
-import scipy.stats as stats
 import structlog
 from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram
 
