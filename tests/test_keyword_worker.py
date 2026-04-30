@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from prometheus_client import CollectorRegistry
 
 from deeterflow.schemas.bluesky import BlueskyPost
 from deeterflow.workers.keywords import KeywordPostWorker
@@ -19,8 +20,6 @@ def _post(text: str, record_id: str = "did:test:x/rkey1") -> BlueskyPost:
         langs=["en"],
     )
 
-
-from prometheus_client import CollectorRegistry
 
 @pytest.fixture
 def worker(metrics_registry: CollectorRegistry) -> KeywordPostWorker:
@@ -80,8 +79,6 @@ def test_word_boundary_matched(worker: KeywordPostWorker) -> None:
 
 
 def test_multiple_keywords_with_noise(worker: KeywordPostWorker) -> None:
-    results = worker.process(
-        _post("Trump comments on inflation while the stock market rallies")
-    )
+    results = worker.process(_post("Trump comments on inflation while the stock market rallies"))
     assert sorted(r.keyword for r in results) == ["inflation", "trump"]
     assert len(results) == 2

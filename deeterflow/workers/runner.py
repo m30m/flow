@@ -71,9 +71,7 @@ class WorkerRunner:
     def _ensure_group(self) -> None:
         try:
             # id="0" so a brand-new group starts from the beginning of the stream
-            self._redis.xgroup_create(
-                self._worker.input_stream, self._group, id="0", mkstream=True
-            )
+            self._redis.xgroup_create(self._worker.input_stream, self._group, id="0", mkstream=True)
         except redis.exceptions.ResponseError as exc:
             if "BUSYGROUP" not in str(exc):
                 raise
@@ -102,9 +100,11 @@ class WorkerRunner:
                 count=_BATCH_SIZE,
                 block=None if pending_cursor is not None else _BLOCK_MS,
             )
-            result_typed = cast(
-                list[tuple[bytes, list[tuple[bytes, dict[str, str]]]]], result
-            ) if result else None
+            result_typed = (
+                cast(list[tuple[bytes, list[tuple[bytes, dict[str, str]]]]], result)
+                if result
+                else None
+            )
 
             self._depth.update_length()
             self._depth.update_pending(self._group)
@@ -116,8 +116,7 @@ class WorkerRunner:
 
             entries = result_typed[0][1]
             entries_typed: list[tuple[str, dict[str, str]]] = [
-                (e[0].decode() if isinstance(e[0], bytes) else e[0], e[1])
-                for e in entries
+                (e[0].decode() if isinstance(e[0], bytes) else e[0], e[1]) for e in entries
             ]
             emitted = 0
             now = datetime.now(UTC)
@@ -135,9 +134,7 @@ class WorkerRunner:
                     self._xadd(out)
                     emitted += 1
 
-            self._redis.xack(
-                self._worker.input_stream, self._group, *[e[0] for e in entries]
-            )
+            self._redis.xack(self._worker.input_stream, self._group, *[e[0] for e in entries])
 
             self._records_read_total.labels(self._worker.name).inc(len(entries))
             self._records_emitted_total.labels(self._worker.name).inc(emitted)

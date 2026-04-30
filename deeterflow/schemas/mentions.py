@@ -4,7 +4,7 @@ import pyarrow as pa
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.transforms import HourTransform
-from pyiceberg.types import ListType, NestedField, StringType
+from pyiceberg.types import NestedField, StringType
 
 from deeterflow.schemas.base import BaseRecord
 
@@ -22,13 +22,15 @@ class Mention(BaseRecord):
     did: str
     text: str
 
-    arrow_schema: ClassVar[pa.Schema] = pa.schema([
-        *BaseRecord.base_arrow_fields,
-        pa.field("ticker", pa.string(), nullable=False),
-        pa.field("source_record_id", pa.string(), nullable=False),
-        pa.field("did", pa.string(), nullable=False),
-        pa.field("text", pa.string(), nullable=False),
-    ])
+    arrow_schema: ClassVar[pa.Schema] = pa.schema(
+        [
+            *BaseRecord.base_arrow_fields,
+            pa.field("ticker", pa.string(), nullable=False),
+            pa.field("source_record_id", pa.string(), nullable=False),
+            pa.field("did", pa.string(), nullable=False),
+            pa.field("text", pa.string(), nullable=False),
+        ]
+    )
 
     iceberg_schema: ClassVar[Schema] = Schema(
         *BaseRecord.base_iceberg_fields,

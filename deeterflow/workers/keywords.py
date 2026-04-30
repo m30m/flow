@@ -1,5 +1,6 @@
 import re
 from typing import ClassVar, cast
+
 import numpy as np
 import structlog
 from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram
@@ -13,10 +14,12 @@ log = structlog.get_logger()
 
 # Keywords to match (case-insensitive).
 # Extend this set as needed.
-KEYWORDS: frozenset[str] = frozenset({
-    "trump",
-    "inflation",
-})
+KEYWORDS: frozenset[str] = frozenset(
+    {
+        "trump",
+        "inflation",
+    }
+)
 
 _KEYWORD_RE = re.compile(
     r"\b(" + "|".join(re.escape(k) for k in sorted(KEYWORDS)) + r")\b",
@@ -58,41 +61,49 @@ class KeywordPostWorker:
 
     def process(self, record: BaseRecord) -> list[KeywordPost]:
         post = cast(BlueskyPost, record)
-        
+
         self.text_len_histogram.observe(len(post.text))
         self.text_lengths.append(len(post.text))
-        
+
         if len(self.text_lengths) >= self.batch_size:
             current_batch = self.text_lengths[:]
             self.text_lengths = []
-            
+
             if not self.baseline_lengths:
                 # Set initial baseline from the first batch
                 self.baseline_lengths = current_batch
                 self.decay_factor = 0.05  # Slow exponential moving average
-                self.ema_variance = np.var(current_batch)
-                self.ema_mean = np.mean(current_batch)
+                self.ema_variance = float(np.var(current_batch))
+                self.ema_mean = float(np.mean(current_batch))
             else:
-                # We'll use a simpler parametric EMA approach for tracking drift 
+                # We'll use a simpler parametric EMA approach for tracking drift
                 # instead of KS on random samples which is very noisy on small batches
-                current_mean = np.mean(current_batch)
-                current_var = np.var(current_batch)
-                
+                current_mean = float(np.mean(current_batch))
+                current_var = float(np.var(current_batch))
+
                 # Check for significant drift using z-score of current mean vs EMA
                 # We use a wider threshold for naturally noisy social media data
                 std_dev = np.sqrt(self.ema_variance) if self.ema_variance > 0 else 1.0
                 z_score = abs(current_mean - self.ema_mean) / std_dev
-                
+
                 # 3.0 standard deviations is typically p < 0.003
                 if z_score > 3.0 and len(self.text_lengths) == 0:  # Only count once per batch
-                    log.warning("Text length distribution drifted significantly from baseline", 
-                               z_score=z_score, current_mean=current_mean, ema_mean=self.ema_mean)
+                    log.warning(
+                        "Text length distribution drifted significantly from baseline",
+                        z_score=z_score,
+                        current_mean=current_mean,
+                        ema_mean=self.ema_mean,
+                    )
                     self.drift_warnings.inc()
-                
+
                 # Slowly update EMA
-                self.ema_mean = (1 - self.decay_factor) * self.ema_mean + self.decay_factor * current_mean
+                self.ema_mean = (
+                    1 - self.decay_factor
+                ) * self.ema_mean + self.decay_factor * current_mean
                 # Approximate pooled variance EMA
-                self.ema_variance = (1 - self.decay_factor) * self.ema_variance + self.decay_factor * current_var
+                self.ema_variance = (
+                    1 - self.decay_factor
+                ) * self.ema_variance + self.decay_factor * current_var
 
         keywords = {
             m.group(1).lower()

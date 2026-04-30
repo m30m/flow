@@ -157,13 +157,9 @@ def query(
     con.execute("SET unsafe_enable_version_guessing=true")
 
     for _, table_name in STREAM_REGISTRY.values():
-        path = (
-            f"s3://{settings.s3_bucket}/warehouse"
-            f"/{settings.iceberg_namespace}/{table_name}"
-        )
+        path = f"s3://{settings.s3_bucket}/warehouse/{settings.iceberg_namespace}/{table_name}"
         con.execute(
-            f"CREATE VIEW IF NOT EXISTS {table_name} AS"
-            f" SELECT * FROM iceberg_scan('{path}')"
+            f"CREATE VIEW IF NOT EXISTS {table_name} AS SELECT * FROM iceberg_scan('{path}')"
         )
 
     con.sql(sql).show(max_width=200)

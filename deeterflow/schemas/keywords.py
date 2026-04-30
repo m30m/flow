@@ -22,13 +22,15 @@ class KeywordPost(BaseRecord):
     did: str
     text: str
 
-    arrow_schema: ClassVar[pa.Schema] = pa.schema([
-        *BaseRecord.base_arrow_fields,
-        pa.field("keyword", pa.string(), nullable=False),
-        pa.field("source_record_id", pa.string(), nullable=False),
-        pa.field("did", pa.string(), nullable=False),
-        pa.field("text", pa.string(), nullable=False),
-    ])
+    arrow_schema: ClassVar[pa.Schema] = pa.schema(
+        [
+            *BaseRecord.base_arrow_fields,
+            pa.field("keyword", pa.string(), nullable=False),
+            pa.field("source_record_id", pa.string(), nullable=False),
+            pa.field("did", pa.string(), nullable=False),
+            pa.field("text", pa.string(), nullable=False),
+        ]
+    )
 
     iceberg_schema: ClassVar[Schema] = Schema(
         *BaseRecord.base_iceberg_fields,

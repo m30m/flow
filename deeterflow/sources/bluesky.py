@@ -14,6 +14,7 @@ log = structlog.get_logger(__name__)
 
 _POST_COLLECTION = "app.bsky.feed.post"
 
+
 class BlueskyFirehoseSource:
     """Bluesky Jetstream consumer.
 
@@ -27,9 +28,7 @@ class BlueskyFirehoseSource:
     output_stream: ClassVar[str] = "stream:bluesky_posts"
     schema: ClassVar[type[BlueskyPost]] = BlueskyPost
 
-    def __init__(
-        self, url: str | None = None, registry: CollectorRegistry = REGISTRY
-    ) -> None:
+    def __init__(self, url: str | None = None, registry: CollectorRegistry = REGISTRY) -> None:
         base = url or settings.bluesky_jetstream_url
         self._url = f"{base}?wantedCollections={_POST_COLLECTION}"
         self._records_total = Counter(

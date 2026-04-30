@@ -1,4 +1,5 @@
-from typing import AsyncIterator, ClassVar, Protocol, runtime_checkable
+from collections.abc import AsyncIterator
+from typing import ClassVar, Protocol, runtime_checkable
 
 from deeterflow.schemas.base import BaseRecord
 

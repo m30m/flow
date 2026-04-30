@@ -35,8 +35,10 @@ def _post_payload(text: str, record_id: str) -> str:
 
 def _make_worker(input_stream: str, output_stream: str) -> CashtagMentionWorker:
     """Subclass with test-specific stream keys; leaves the original class clean."""
+
     class _TestWorker(CashtagMentionWorker):
         pass
+
     _TestWorker.input_stream = input_stream  # type: ignore[assignment]
     _TestWorker.output_stream = output_stream  # type: ignore[assignment]
     return _TestWorker()

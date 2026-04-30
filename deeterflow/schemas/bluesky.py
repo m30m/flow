@@ -1,6 +1,7 @@
 from typing import ClassVar
 
 import pyarrow as pa
+from pydantic import Field
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.transforms import HourTransform
@@ -14,16 +15,18 @@ class BlueskyPost(BaseRecord):
     rkey: str
     cid: str
     text: str
-    langs: list[str] = []
+    langs: list[str] = Field(default_factory=list)
 
-    arrow_schema: ClassVar[pa.Schema] = pa.schema([
-        *BaseRecord.base_arrow_fields,
-        pa.field("did", pa.string(), nullable=False),
-        pa.field("rkey", pa.string(), nullable=False),
-        pa.field("cid", pa.string(), nullable=False),
-        pa.field("text", pa.string(), nullable=False),
-        pa.field("langs", pa.list_(pa.string()), nullable=False),
-    ])
+    arrow_schema: ClassVar[pa.Schema] = pa.schema(
+        [
+            *BaseRecord.base_arrow_fields,
+            pa.field("did", pa.string(), nullable=False),
+            pa.field("rkey", pa.string(), nullable=False),
+            pa.field("cid", pa.string(), nullable=False),
+            pa.field("text", pa.string(), nullable=False),
+            pa.field("langs", pa.list_(pa.string()), nullable=False),
+        ]
+    )
 
     iceberg_schema: ClassVar[Schema] = Schema(
         *BaseRecord.base_iceberg_fields,
@@ -35,5 +38,10 @@ class BlueskyPost(BaseRecord):
     )
 
     iceberg_partition_spec: ClassVar[PartitionSpec] = PartitionSpec(
-        PartitionField(source_id=BaseRecord.event_time_field_id, field_id=1000, transform=HourTransform(), name="event_hour")
+        PartitionField(
+            source_id=BaseRecord.event_time_field_id,
+            field_id=1000,
+            transform=HourTransform(),
+            name="event_hour",
+        )
     )

@@ -106,9 +106,9 @@ class StreamBatcher:
                 block=block_ms,
             )
             if result:
-                stream_entries: list[_StreamEntry] = (
-                    cast(list[tuple[bytes, list[_StreamEntry]]], result)[0][1]
-                )
+                stream_entries: list[_StreamEntry] = cast(
+                    list[tuple[bytes, list[_StreamEntry]]], result
+                )[0][1]
                 collected.extend(stream_entries)
                 cursor = stream_entries[-1][0]
         return collected, cursor

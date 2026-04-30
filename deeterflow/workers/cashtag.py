@@ -14,20 +14,90 @@ _CASHTAG_RE = re.compile(r"\$([A-Z]{1,5})\b")
 
 # Common equity and crypto tickers. Filters out noise like $I, $A, $THE.
 # Extend this set as needed — it is a DQ concern, not a logic concern.
-TICKER_UNIVERSE: frozenset[str] = frozenset({
-    # US large-cap equities
-    "AAPL", "MSFT", "NVDA", "AMZN", "GOOG", "GOOGL", "META", "TSLA",
-    "BRK", "LLY", "V", "JPM", "UNH", "XOM", "WMT", "MA", "JNJ", "PG",
-    "AVGO", "HD", "CVX", "MRK", "ABBV", "COST", "AMD", "NFLX", "CRM",
-    "BAC", "PEP", "KO", "TMO", "ACN", "ORCL", "MCD", "CSCO", "ABT",
-    "LIN", "TXN", "NEE", "DHR", "PM", "INTC", "IBM", "QCOM", "GS",
-    "RTX", "SPGI", "T", "CAT", "NOW", "INTU", "LOW", "GE", "AMGN",
-    # ETFs
-    "SPY", "QQQ", "IWM", "DIA", "GLD", "SLV", "TLT", "VIX",
-    # Crypto
-    "BTC", "ETH", "SOL", "BNB", "XRP", "ADA", "DOGE", "AVAX",
-    "LINK", "DOT", "MATIC", "UNI", "LTC", "ATOM", "XLM",
-})
+TICKER_UNIVERSE: frozenset[str] = frozenset(
+    {
+        # US large-cap equities
+        "AAPL",
+        "MSFT",
+        "NVDA",
+        "AMZN",
+        "GOOG",
+        "GOOGL",
+        "META",
+        "TSLA",
+        "BRK",
+        "LLY",
+        "V",
+        "JPM",
+        "UNH",
+        "XOM",
+        "WMT",
+        "MA",
+        "JNJ",
+        "PG",
+        "AVGO",
+        "HD",
+        "CVX",
+        "MRK",
+        "ABBV",
+        "COST",
+        "AMD",
+        "NFLX",
+        "CRM",
+        "BAC",
+        "PEP",
+        "KO",
+        "TMO",
+        "ACN",
+        "ORCL",
+        "MCD",
+        "CSCO",
+        "ABT",
+        "LIN",
+        "TXN",
+        "NEE",
+        "DHR",
+        "PM",
+        "INTC",
+        "IBM",
+        "QCOM",
+        "GS",
+        "RTX",
+        "SPGI",
+        "T",
+        "CAT",
+        "NOW",
+        "INTU",
+        "LOW",
+        "GE",
+        "AMGN",
+        # ETFs
+        "SPY",
+        "QQQ",
+        "IWM",
+        "DIA",
+        "GLD",
+        "SLV",
+        "TLT",
+        "VIX",
+        # Crypto
+        "BTC",
+        "ETH",
+        "SOL",
+        "BNB",
+        "XRP",
+        "ADA",
+        "DOGE",
+        "AVAX",
+        "LINK",
+        "DOT",
+        "MATIC",
+        "UNI",
+        "LTC",
+        "ATOM",
+        "XLM",
+    }
+)
 
 
 class CashtagMentionWorker:
@@ -46,9 +116,7 @@ class CashtagMentionWorker:
     def process(self, record: BaseRecord) -> list[Mention]:
         post = cast(BlueskyPost, record)
         tickers = {
-            m.group(1)
-            for m in _CASHTAG_RE.finditer(post.text)
-            if m.group(1) in TICKER_UNIVERSE
+            m.group(1) for m in _CASHTAG_RE.finditer(post.text) if m.group(1) in TICKER_UNIVERSE
         }
         return [
             Mention(
