@@ -1,7 +1,5 @@
-import boto3  # type: ignore[import-untyped]
 import pyarrow as pa
 import structlog
-from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.exceptions import NamespaceAlreadyExistsError, TableAlreadyExistsError
 from pyiceberg.table import Table
@@ -29,24 +27,6 @@ def build_s3_catalog(
             "s3.path-style-access": "true",
         },
     )
-
-
-def ensure_s3_bucket(
-    bucket: str, s3_endpoint: str, s3_access_key: str, s3_secret_key: str
-) -> None:
-    client = boto3.client(
-        "s3",
-        endpoint_url=s3_endpoint,
-        aws_access_key_id=s3_access_key,
-        aws_secret_access_key=s3_secret_key,
-        region_name="us-east-1",
-    )
-    try:
-        client.create_bucket(Bucket=bucket)
-        log.info("s3_bucket_created", bucket=bucket)
-    except ClientError as e:
-        if e.response["Error"]["Code"] not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
-            raise
 
 
 class IcebergWriter:

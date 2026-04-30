@@ -45,6 +45,18 @@ services:
       timeout: 3s
       retries: 5
 
+  # Ensures the MinIO bucket exists before any batcher runs.
+  mc-init:
+    image: minio/mc
+    profiles: ["pipeline"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+      - sh
+      - -c
+      - "mc alias set minio http://minio:9000 minioadmin minioadmin && (mc mb minio/deeterflow || true)"
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -76,11 +88,29 @@ services:
   batcher-bluesky-posts:
     <<: *deeterflow
     profiles: ["pipeline"]
+    depends_on:
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      mc-init:
+        condition: service_completed_successfully
     command: ["batch", "stream:bluesky_posts", "--metrics-port", "9100"]
 
   batcher-mentions:
     <<: *deeterflow
     profiles: ["pipeline"]
+    depends_on:
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      mc-init:
+        condition: service_completed_successfully
     command: ["batch", "stream:mentions", "--metrics-port", "9100"]
 
   # ── Observability (profile: "observability") ─────────────────────────

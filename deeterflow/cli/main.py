@@ -11,7 +11,7 @@ from deeterflow.registry import STREAM_REGISTRY
 from deeterflow.settings import settings
 from deeterflow.sources.bluesky import BlueskyFirehoseSource
 from deeterflow.storage.batcher import StreamBatcher
-from deeterflow.storage.iceberg_writer import IcebergWriter, build_s3_catalog, ensure_s3_bucket
+from deeterflow.storage.iceberg_writer import IcebergWriter, build_s3_catalog
 from deeterflow.storage.redis_stream import RedisStreamWriter
 from deeterflow.workers.cashtag import CashtagMentionWorker
 from deeterflow.workers.runner import WorkerRunner
@@ -90,12 +90,6 @@ def batch(
     start_metrics_server(metrics_port)
     record_class, table_name = STREAM_REGISTRY[stream]
     client = redis.from_url(settings.redis_url, decode_responses=True)
-    ensure_s3_bucket(
-        bucket=settings.s3_bucket,
-        s3_endpoint=settings.s3_endpoint_url,
-        s3_access_key=settings.s3_access_key,
-        s3_secret_key=settings.s3_secret_key,
-    )
     catalog = build_s3_catalog(
         catalog_uri=settings.iceberg_catalog_uri,
         bucket=settings.s3_bucket,
