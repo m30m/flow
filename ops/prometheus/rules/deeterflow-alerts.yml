@@ -102,3 +102,14 @@ groups:
           description: >
             Worker {{ $labels.worker }} is consuming records but
             producing zero output. Possible upstream data-format change.
+
+      - alert: DeeterflowKeywordWorkerDrift
+        expr: increase(deeterflow_keyword_worker_drift_warnings_total[1h]) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keyword worker text distribution drifting"
+          description: >
+            The text length distribution of the incoming keyword posts has drifted
+            significantly more than 5 times in the last hour.
+

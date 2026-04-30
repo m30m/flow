@@ -17,6 +17,7 @@ dependencies = [
     "pytz>=2026.1.post1",
     "pyiceberg[s3fs,sql-sqlite,sql-postgres,pyiceberg-core]>=0.8.0",
     "prometheus-client>=0.21",
+    "scipy>=1.17.1",
 ]
 
 [project.optional-dependencies]

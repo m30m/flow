@@ -1,10 +1,16 @@
 import re
 from typing import ClassVar, cast
+import numpy as np
+import scipy.stats as stats
+import structlog
+from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram
 
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.schemas.bluesky import BlueskyPost
 from deeterflow.schemas.keywords import KeywordPost
 from deeterflow.settings import settings
+
+log = structlog.get_logger()
 
 # Keywords to match (case-insensitive).
 # Extend this set as needed.
@@ -33,8 +39,38 @@ class KeywordPostWorker:
     input_schema: ClassVar[type[BaseRecord]] = BlueskyPost
     output_schema: ClassVar[type[BaseRecord]] = KeywordPost
 
+    def __init__(self, registry: CollectorRegistry = REGISTRY) -> None:
+        self.text_lengths: list[int] = []
+        self.batch_size: int = 100
+        self.drift_warnings = Counter(
+            "deeterflow_keyword_worker_drift_warnings_total",
+            "Number of times the text length distribution drifted",
+            registry=registry,
+        )
+        self.text_len_histogram = Histogram(
+            "deeterflow_keyword_worker_text_length",
+            "Histogram of text length of processed posts",
+            registry=registry,
+        )
+
     def process(self, record: BaseRecord) -> list[KeywordPost]:
         post = cast(BlueskyPost, record)
+        
+        self.text_len_histogram.observe(len(post.text))
+        self.text_lengths.append(len(post.text))
+        
+        if len(self.text_lengths) >= self.batch_size:
+            current_batch = self.text_lengths[:]
+            self.text_lengths = []
+            
+            # Simple normality test as baseline structure for distribution monitoring
+            # In a real environment, you might compare this batch against a historical baseline via KS-test.
+            k2, p_value = stats.normaltest(current_batch)
+            if p_value < 0.05:
+                # If distribution changes significantly
+                log.warning("Text length distribution drifted significantly from normal", p_value=p_value, k2=k2)
+                self.drift_warnings.inc()
+
         keywords = {
             m.group(1).lower()
             for m in _KEYWORD_RE.finditer(post.text)

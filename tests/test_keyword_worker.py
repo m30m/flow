@@ -20,9 +20,11 @@ def _post(text: str, record_id: str = "did:test:x/rkey1") -> BlueskyPost:
     )
 
 
+from prometheus_client import CollectorRegistry
+
 @pytest.fixture
-def worker() -> KeywordPostWorker:
-    return KeywordPostWorker()
+def worker(metrics_registry: CollectorRegistry) -> KeywordPostWorker:
+    return KeywordPostWorker(registry=metrics_registry)
 
 
 def test_extracts_trump(worker: KeywordPostWorker) -> None:
