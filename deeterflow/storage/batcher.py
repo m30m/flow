@@ -9,6 +9,7 @@ from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram
 
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.storage.iceberg_writer import IcebergWriter
+from deeterflow.storage.stream_depth import StreamDepthCollector
 from deeterflow.validation import build_invalid_records_counter, validate_stream_entries
 
 log = structlog.get_logger(__name__)
@@ -68,6 +69,7 @@ class StreamBatcher:
         )
         self._records_invalid_total = build_invalid_records_counter(registry)
         self._component_name = f"batcher:{stream_key}"
+        self._depth = StreamDepthCollector(redis_client, stream_key, registry)
 
     def run(self) -> None:
         self._iceberg.setup()
@@ -80,6 +82,7 @@ class StreamBatcher:
             flush_interval=self._flush_interval,
         )
         while True:
+            self._depth.update_length()
             batch, next_cursor = self._collect_batch(cursor)
             if batch:
                 try:

@@ -8,6 +8,7 @@ import structlog
 from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram
 
 from deeterflow.schemas.base import BaseRecord
+from deeterflow.storage.stream_depth import StreamDepthCollector
 from deeterflow.validation import build_invalid_records_counter, validate_stream_entries
 from deeterflow.workers.base import Worker
 
@@ -65,6 +66,7 @@ class WorkerRunner:
         )
         self._records_invalid_total = build_invalid_records_counter(registry)
         self._component_name = f"worker:{self._worker.name}"
+        self._depth = StreamDepthCollector(redis_client, worker.input_stream, registry)
 
     def _ensure_group(self) -> None:
         try:
@@ -103,6 +105,9 @@ class WorkerRunner:
             result_typed = cast(
                 list[tuple[bytes, list[tuple[bytes, dict[str, str]]]]], result
             ) if result else None
+
+            self._depth.update_length()
+            self._depth.update_pending(self._group)
 
             if not result_typed or not result_typed[0][1]:
                 if pending_cursor is not None:
