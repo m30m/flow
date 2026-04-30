@@ -86,8 +86,7 @@ class KeywordPostWorker:
                 std_dev = np.sqrt(self.ema_variance) if self.ema_variance > 0 else 1.0
                 z_score = abs(current_mean - self.ema_mean) / std_dev
 
-                # 3.0 standard deviations is typically p < 0.003
-                if z_score > 3.0 and len(self.text_lengths) == 0:  # Only count once per batch
+                if z_score > 3.0:
                     log.warning(
                         "Text length distribution drifted significantly from baseline",
                         z_score=z_score,
@@ -96,11 +95,10 @@ class KeywordPostWorker:
                     )
                     self.drift_warnings.inc()
 
-                # Slowly update EMA
+                # EMA over batch means/variances — a heuristic threshold, not pooled variance
                 self.ema_mean = (
                     1 - self.decay_factor
                 ) * self.ema_mean + self.decay_factor * current_mean
-                # Approximate pooled variance EMA
                 self.ema_variance = (
                     1 - self.decay_factor
                 ) * self.ema_variance + self.decay_factor * current_var

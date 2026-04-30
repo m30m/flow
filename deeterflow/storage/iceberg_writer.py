@@ -36,10 +36,11 @@ class IcebergWriter:
 
     Appending data and advancing the cursor (last_stream_offset in
     table properties) happen inside a single Iceberg transaction —
-    either both commit or neither does. Exactly-once semantics: a crash
+    either both commit or neither does. At-least-once semantics: a crash
     after writing data files but before the snapshot commit leaves
     orphaned files; the table is unchanged and the batcher re-processes
-    the same batch safely.
+    the same batch on restart. Training queries must deduplicate on
+    record_id.
 
     The writer is storage-agnostic: it talks only to the catalog. The
     caller is responsible for ensuring the underlying warehouse (S3
