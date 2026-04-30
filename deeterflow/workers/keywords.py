@@ -41,6 +41,7 @@ class KeywordPostWorker:
 
     def __init__(self, registry: CollectorRegistry = REGISTRY) -> None:
         self.text_lengths: list[int] = []
+        self.baseline_lengths: list[int] = []
         self.batch_size: int = 100
         self.drift_warnings = Counter(
             "deeterflow_keyword_worker_drift_warnings_total",
@@ -63,13 +64,26 @@ class KeywordPostWorker:
             current_batch = self.text_lengths[:]
             self.text_lengths = []
             
-            # Simple normality test as baseline structure for distribution monitoring
-            # In a real environment, you might compare this batch against a historical baseline via KS-test.
-            k2, p_value = stats.normaltest(current_batch)
-            if p_value < 0.05:
-                # If distribution changes significantly
-                log.warning("Text length distribution drifted significantly from normal", p_value=p_value, k2=k2)
-                self.drift_warnings.inc()
+            if not self.baseline_lengths:
+                # Set initial baseline from the first batch
+                self.baseline_lengths = current_batch
+            else:
+                # Update baseline with exponential moving average of distribution to handle slow drift gracefully
+                # Since ks_2samp needs samples, we slowly incorporate new samples into the baseline
+                # using a random sampling strategy to keep the baseline size steady
+                
+                # Replace 10% of the baseline with samples from the current batch
+                replace_count = int(self.batch_size * 0.1)
+                replace_indices = np.random.choice(self.batch_size, replace_count, replace=False)
+                new_samples = [current_batch[i] for i in np.random.choice(self.batch_size, replace_count, replace=False)]
+                for idx, new_val in zip(replace_indices, new_samples):
+                    self.baseline_lengths[idx] = new_val
+
+                stat, p_value = stats.ks_2samp(self.baseline_lengths, current_batch)
+                if p_value < 0.05:
+                    # If distribution changes significantly compared to the baseline
+                    log.warning("Text length distribution drifted significantly from baseline", p_value=p_value, ks_stat=stat)
+                    self.drift_warnings.inc()
 
         keywords = {
             m.group(1).lower()
