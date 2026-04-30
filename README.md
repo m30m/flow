@@ -8,7 +8,7 @@ A real-enough streaming data infrastructure for alt-data signals, designed to be
 
 Build something an agent can drive. Concretely, an agent pointed at this repository should be able to do the following without human babysitting:
 
-1. **Develop a new signal.** Add a new source or derived signal as a small, well-shaped change. The `Worker` contract, schemas, scaffolding CLI, and `AGENT.md` exist to make this a one-prompt task.
+1. **Develop a new signal.** Add a new source or derived signal as a small, well-shaped change. The `Worker` contract, schemas, scaffolding CLI, and `AGENTS.md` exist to make this a one-prompt task.
 2. **Answer a question about current signals.** Query historical Parquet on S3 via a single CLI command, so an agent can answer "what are the top tickers by mention volume in the last hour" without bespoke glue.
 3. **Triage a data-quality bug.** DQ checks run on every batch. An agent reads the structured logs, queries Iceberg for context, and identifies the root cause.
 
