@@ -46,7 +46,7 @@ Sources read from external feeds (Bluesky Jetstream) and write records to Redis.
 **Prerequisites:** Docker, [uv](https://docs.astral.sh/uv/)
 
 ```bash
-# Start Redis, MinIO, Prometheus, and Alertmanager
+# Start everything (Redis, MinIO, pipeline workers, Prometheus, Alertmanager, Grafana)
 docker compose --profile pipeline --profile observability up -d
 
 # Install dependencies
@@ -80,7 +80,7 @@ uv run deeterflow query "SELECT event_time, did, text FROM mentions WHERE ticker
 - MinIO console: http://localhost:9001 (user: `minioadmin`, password: `minioadmin`)
 - Prometheus: http://localhost:9090
 - Alertmanager: http://localhost:9093
-- Grafana: http://localhost:3000 (add `--profile grafana` to the compose command)
+- Grafana: http://localhost:3000
 
 ---
 
