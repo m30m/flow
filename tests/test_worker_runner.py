@@ -4,6 +4,7 @@ These tests verify consumer group behaviour: pending drain on restart,
 at-least-once delivery, and correct output stream writes.
 """
 
+import socket
 import threading
 from datetime import UTC, datetime
 
@@ -100,9 +101,10 @@ def test_pending_messages_reprocessed_on_restart(
     redis_client.delete(inp, out)
 
     redis_client.xadd(inp, {"data": _post_payload("$BTC dip", "t/r1")})
-    # Simulate crash: create group and deliver without acking
+    # Simulate crash: create group and deliver to this host's consumer without acking.
+    # The consumer name matches what WorkerRunner will use (socket.gethostname()).
     redis_client.xgroup_create(inp, "cashtag_mentions", id="0", mkstream=False)
-    redis_client.xreadgroup("cashtag_mentions", "singleton", {inp: ">"}, count=1)
+    redis_client.xreadgroup("cashtag_mentions", socket.gethostname(), {inp: ">"}, count=1)
 
     _run_and_drain(redis_client, inp, out, metrics_registry)
 

@@ -1,3 +1,4 @@
+import socket
 from typing import cast
 
 import orjson
@@ -13,7 +14,6 @@ log = structlog.get_logger(__name__)
 
 _BATCH_SIZE = 200
 _BLOCK_MS = 1000
-_CONSUMER_NAME = "singleton"
 
 
 class WorkerRunner:
@@ -39,6 +39,7 @@ class WorkerRunner:
         self._worker = worker
         self._maxlen = maxlen
         self._group = worker.name
+        self._consumer = socket.gethostname()
         self._records_read_total = Counter(
             "deeterflow_worker_records_read_total",
             "Records consumed from the input stream",
@@ -72,6 +73,7 @@ class WorkerRunner:
             input=self._worker.input_stream,
             output=self._worker.output_stream,
             group=self._group,
+            consumer=self._consumer,
         )
 
         # Start by re-delivering any messages pending from a previous crash.
@@ -82,7 +84,7 @@ class WorkerRunner:
             read_id = pending_cursor if pending_cursor is not None else ">"
             result = self._redis.xreadgroup(
                 self._group,
-                _CONSUMER_NAME,
+                self._consumer,
                 {self._worker.input_stream: read_id},
                 count=_BATCH_SIZE,
                 block=None if pending_cursor is not None else _BLOCK_MS,
@@ -102,7 +104,7 @@ class WorkerRunner:
                 for e in entries
             ]
             emitted = 0
-            for entry_id, fields, raw in validate_stream_entries(
+            for _entry_id, _fields, raw in validate_stream_entries(
                 entries_typed,
                 record_class=self._worker.input_schema,
                 invalid_counter=self._records_invalid_total,
