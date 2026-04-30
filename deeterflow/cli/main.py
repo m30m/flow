@@ -7,13 +7,11 @@ import structlog
 import typer
 
 from deeterflow.metrics import start_metrics_server
-from deeterflow.registry import STREAM_REGISTRY
+from deeterflow.registry import SOURCE_REGISTRY, STREAM_REGISTRY, WORKER_REGISTRY
 from deeterflow.settings import settings
-from deeterflow.sources.bluesky import BlueskyFirehoseSource
 from deeterflow.storage.batcher import StreamBatcher
 from deeterflow.storage.iceberg_writer import IcebergWriter, build_s3_catalog
 from deeterflow.storage.redis_stream import RedisStreamWriter
-from deeterflow.workers.cashtag import CashtagMentionWorker
 from deeterflow.workers.runner import WorkerRunner
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -51,7 +49,7 @@ def ingest_bluesky(
 
 async def _run() -> None:
     log = structlog.get_logger("ingest")
-    source = BlueskyFirehoseSource()
+    source = SOURCE_REGISTRY["bluesky"]()
     client = aioredis.from_url(settings.redis_url)
     writer = RedisStreamWriter(client, source.output_stream, settings.redis_stream_maxlen)
     log.info(
@@ -121,8 +119,7 @@ def batch(
 @app.command("run-worker")
 def run_worker(
     worker_name: str = typer.Argument(
-        "cashtag",
-        help="Worker to run. Currently only 'cashtag' is supported.",
+        help="Worker to run. Registered: " + ", ".join(sorted(WORKER_REGISTRY)),
     ),
     metrics_port: int = typer.Option(
         settings.metrics_port_worker, "--metrics-port", help="Prometheus metrics port"
@@ -130,13 +127,14 @@ def run_worker(
 ) -> None:
     """Run a derived-signal worker (reads one Redis stream, writes another)."""
     _setup_logging()
-    if worker_name != "cashtag":
-        typer.echo(f"Unknown worker: {worker_name}", err=True)
+    if worker_name not in WORKER_REGISTRY:
+        known = ", ".join(sorted(WORKER_REGISTRY))
+        typer.echo(f"Unknown worker: {worker_name!r}. Registered: {known}", err=True)
         raise typer.Exit(1)
     start_metrics_server(metrics_port)
     client = redis.from_url(settings.redis_url, decode_responses=True)
-    worker = CashtagMentionWorker()
-    runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)  # type: ignore[arg-type]
+    worker = WORKER_REGISTRY[worker_name]()
+    runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)
     try:
         runner.run()
     finally:
