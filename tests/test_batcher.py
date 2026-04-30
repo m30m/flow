@@ -124,3 +124,45 @@ def test_batcher_records_offset_in_table_properties(
     # The cursor should equal the last-written entry id.
     assert table.properties.get("last_stream_offset", "0-0") != "0-0"
     redis_client.delete(stream)
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_batcher_skips_invalid_records(
+    redis_client: redis.Redis,
+    local_catalog: SqlCatalog,
+    metrics_registry: CollectorRegistry,
+) -> None:
+    """Malformed records mid-stream are skipped; cursor still advances."""
+    stream = "stream:t_batcher_invalid"
+    redis_client.delete(stream)
+
+    redis_client.xadd(stream, {"data": _post_payload("first", "t/r1")})
+    redis_client.xadd(stream, {"data": '{"bad": "json"}'})
+    redis_client.xadd(stream, {"data": _post_payload("last", "t/r3")})
+
+    iceberg = IcebergWriter(
+        catalog=local_catalog,
+        namespace="test_ns",
+        table_name="bluesky_posts_invalid",
+        record_class=BlueskyPost,
+    )
+    batcher = StreamBatcher(
+        redis_client=redis_client,
+        iceberg=iceberg,
+        stream_key=stream,
+        record_class=BlueskyPost,
+        flush_size=5,
+        flush_interval=2.0,
+        registry=metrics_registry,
+    )
+
+    t = threading.Thread(target=batcher.run, daemon=True)
+    t.start()
+    time.sleep(3)
+
+    table = local_catalog.load_table(("test_ns", "bluesky_posts_invalid"))
+    rows = table.scan().to_arrow().to_pylist()
+    assert len(rows) == 2
+    assert {r["text"] for r in rows} == {"first", "last"}
+    assert table.properties.get("last_stream_offset", "0-0") != "0-0"
+    redis_client.delete(stream)
