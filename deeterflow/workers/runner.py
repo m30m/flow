@@ -148,7 +148,7 @@ class WorkerRunner:
                     worker=self._worker.name,
                     read=len(entries),
                     emitted=emitted,
-                    last_id=entries[-1][0],
+                    stream_offset=entries[-1][0],
                 )
 
     def _xadd(self, record: BaseRecord) -> None:

@@ -77,7 +77,7 @@ class StreamBatcher:
         log.info(
             "batcher_started",
             stream=self._stream,
-            cursor=cursor,
+            stream_offset=cursor,
             flush_size=self._flush_size,
             flush_interval=self._flush_interval,
         )
@@ -90,7 +90,7 @@ class StreamBatcher:
                     cursor = next_cursor
                 except Exception:
                     self._flush_errors_total.labels(self._stream).inc()
-                    log.exception("flush_failed", count=len(batch))
+                    log.exception("flush_failed", stream=self._stream, count=len(batch))
 
     def _collect_batch(self, cursor: str) -> tuple[list[_StreamEntry], str]:
         collected: list[_StreamEntry] = []
@@ -128,12 +128,12 @@ class StreamBatcher:
             # Advance the Iceberg cursor without writing data so a restart
             # does not re-read the same malformed records forever.
             self._iceberg.advance_cursor(last_offset)
-            log.warning("batch_empty_after_validation", count=len(batch), last_offset=last_offset)
+            log.warning("batch_empty_after_validation", count=len(batch), stream_offset=last_offset)
         else:
             with self._flush_duration_seconds.labels(self._stream).time():
                 self._iceberg.append(self._to_arrow(valid_records), last_offset)
         self._records_flushed_total.labels(self._stream).inc(len(valid_records))
-        log.info("batch_flushed", count=len(valid_records), last_offset=last_offset)
+        log.info("batch_flushed", count=len(valid_records), stream_offset=last_offset)
 
     def _to_arrow(self, records: list[dict[str, object]]) -> pa.Table:
         for r in records:

@@ -50,9 +50,9 @@ async def _run() -> None:
             last_offset = await writer.write(record)
             count += 1
             if count % 100 == 0:
-                log.info("ingest_progress", count=count, last_offset=last_offset)
+                log.info("ingest_progress", count=count, stream_offset=last_offset)
     finally:
-        log.info("ingest_stopped", count=count, last_offset=last_offset)
+        log.info("ingest_stopped", count=count, stream_offset=last_offset)
         await client.aclose()
 
 
