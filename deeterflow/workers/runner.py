@@ -6,6 +6,7 @@ import structlog
 from prometheus_client import REGISTRY, CollectorRegistry, Counter
 
 from deeterflow.schemas.base import BaseRecord
+from deeterflow.validation import build_invalid_records_counter, validate_stream_entries
 from deeterflow.workers.base import Worker
 
 log = structlog.get_logger(__name__)
@@ -50,6 +51,8 @@ class WorkerRunner:
             ["worker"],
             registry=registry,
         )
+        self._records_invalid_total = build_invalid_records_counter(registry)
+        self._component_name = f"worker:{self._worker.name}"
 
     def _ensure_group(self) -> None:
         try:
@@ -94,9 +97,19 @@ class WorkerRunner:
                 continue
 
             entries = result_typed[0][1]
+            entries_typed: list[tuple[str, dict[str, str]]] = [
+                (e[0].decode() if isinstance(e[0], bytes) else e[0], e[1])
+                for e in entries
+            ]
             emitted = 0
-            for entry_id, fields in entries:
-                record = self._worker.input_schema.model_validate_json(fields["data"])
+            for entry_id, fields, raw in validate_stream_entries(
+                entries_typed,
+                record_class=self._worker.input_schema,
+                invalid_counter=self._records_invalid_total,
+                component=self._component_name,
+                stream=self._worker.input_stream,
+            ):
+                record = self._worker.input_schema.model_validate(raw)
                 for out in self._worker.process(record):
                     self._xadd(out)
                     emitted += 1

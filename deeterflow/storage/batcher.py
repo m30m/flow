@@ -2,7 +2,6 @@ from typing import cast
 import time
 from datetime import datetime
 
-import orjson
 import pyarrow as pa
 import redis
 import structlog
@@ -10,6 +9,7 @@ from prometheus_client import REGISTRY, CollectorRegistry, Counter, Histogram
 
 from deeterflow.schemas.base import BaseRecord
 from deeterflow.storage.iceberg_writer import IcebergWriter
+from deeterflow.validation import build_invalid_records_counter, validate_stream_entries
 
 log = structlog.get_logger(__name__)
 
@@ -44,7 +44,8 @@ class StreamBatcher:
         self._redis = redis_client
         self._iceberg = iceberg
         self._stream = stream_key
-        self._schema = record_class.arrow_schema
+        self._record_class = record_class
+        self._arrow_schema = record_class.arrow_schema
         self._flush_size = flush_size
         self._flush_interval = flush_interval
         self._records_flushed_total = Counter(
@@ -65,6 +66,8 @@ class StreamBatcher:
             ["stream"],
             registry=registry,
         )
+        self._records_invalid_total = build_invalid_records_counter(registry)
+        self._component_name = f"batcher:{stream_key}"
 
     def run(self) -> None:
         self._iceberg.setup()
@@ -108,11 +111,25 @@ class StreamBatcher:
         return collected, cursor
 
     def _flush(self, batch: list[_StreamEntry], last_offset: str) -> None:
-        raw_records: list[dict[str, object]] = [orjson.loads(item[1]["data"]) for item in batch]
-        with self._flush_duration_seconds.labels(self._stream).time():
-            self._iceberg.append(self._to_arrow(raw_records), last_offset)
-        self._records_flushed_total.labels(self._stream).inc(len(batch))
-        log.info("batch_flushed", count=len(batch), last_offset=last_offset)
+        valid_records: list[dict[str, object]] = []
+        for _, _, raw in validate_stream_entries(
+            batch,
+            record_class=self._record_class,
+            invalid_counter=self._records_invalid_total,
+            component=self._component_name,
+            stream=self._stream,
+        ):
+            valid_records.append(raw)
+
+        if not valid_records:
+            log.warning("batch_empty_after_validation", count=len(batch))
+        else:
+            with self._flush_duration_seconds.labels(self._stream).time():
+                self._iceberg.append(self._to_arrow(valid_records), last_offset)
+        # Advance cursor past the entire batch regardless of validity,
+        # so malformed records don't block the stream forever.
+        self._records_flushed_total.labels(self._stream).inc(len(valid_records))
+        log.info("batch_flushed", count=len(valid_records), last_offset=last_offset)
 
     def _to_arrow(self, records: list[dict[str, object]]) -> pa.Table:
         for r in records:
@@ -120,4 +137,4 @@ class StreamBatcher:
                 v = r.get(field)
                 if isinstance(v, str):
                     r[field] = datetime.fromisoformat(v.replace("Z", "+00:00"))
-        return pa.Table.from_pylist(records, schema=self._schema)
+        return pa.Table.from_pylist(records, schema=self._arrow_schema)

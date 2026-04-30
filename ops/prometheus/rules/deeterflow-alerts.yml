@@ -76,6 +76,17 @@ groups:
             {{ $value | humanize }}s (threshold: 30s).
 
       # ── Data quality ───────────────────────────────────────────────────
+      - alert: DeeterflowInvalidRecords
+        expr: increase(deeterflow_invalid_records_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Invalid records detected in {{ $labels.component }}"
+          description: >
+            {{ $labels.component }} has received {{ $value | humanize }}
+            invalid record(s) in the last 10 minutes that failed Pydantic
+            validation and were skipped. Check logs for data-format changes.
+
       - alert: DeeterflowWorkerFanoutZero
         expr: |
           rate(deeterflow_worker_records_emitted_total[5m])
