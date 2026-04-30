@@ -20,9 +20,13 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              job: deeterflow
               component: ingest-bluesky
             exp_annotations:
               summary: "deeterflow ingest-bluesky is down"
+              description: >
+                The metrics endpoint for ingest-bluesky has not been
+                reachable for 2 minutes. The process may have crashed.
 
   - name: "BatcherFlushErrors fires on positive increase"
     interval: 1m
@@ -38,3 +42,39 @@ tests:
               stream: stream:bluesky_posts
             exp_annotations:
               summary: "Iceberg batcher flush errors on stream:bluesky_posts"
+              description: >
+                Batcher for stream:bluesky_posts has recorded
+                1 flush error(s) in the last 10 minutes.
+                Check logs for catalog or S3/MinIO connectivity issues.
+
+  - name: "WorkerFanoutZero fires when worker reads but emits nothing"
+    interval: 1m
+    input_series:
+      - series: 'deeterflow_worker_records_read_total{worker="cashtag_mentions"}'
+        values: "0+10x15"
+      - series: 'deeterflow_worker_records_emitted_total{worker="cashtag_mentions"}'
+        values: "0+0x15"
+    alert_rule_test:
+      - alertname: DeeterflowWorkerFanoutZero
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              worker: cashtag_mentions
+            exp_annotations:
+              summary: "worker cashtag_mentions fanout is zero"
+              description: >-
+                Worker cashtag_mentions is consuming records but
+                producing zero output. Possible upstream data-format change.
+
+  - name: "WorkerFanoutZero does NOT fire when worker is idle (no reads)"
+    interval: 1m
+    input_series:
+      - series: 'deeterflow_worker_records_read_total{worker="cashtag_mentions"}'
+        values: "0+0x15"
+      - series: 'deeterflow_worker_records_emitted_total{worker="cashtag_mentions"}'
+        values: "0+0x15"
+    alert_rule_test:
+      - alertname: DeeterflowWorkerFanoutZero
+        eval_time: 15m
+        exp_alerts: []

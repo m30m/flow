@@ -89,9 +89,11 @@ groups:
 
       - alert: DeeterflowWorkerFanoutZero
         expr: |
-          rate(deeterflow_worker_records_emitted_total[5m])
-          / rate(deeterflow_worker_records_read_total[5m])
-          == 0
+          (
+            rate(deeterflow_worker_records_emitted_total[5m])
+            / rate(deeterflow_worker_records_read_total[5m])
+            == 0
+          ) and rate(deeterflow_worker_records_read_total[5m]) > 0
         for: 10m
         labels:
           severity: warning
