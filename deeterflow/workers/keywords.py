@@ -42,6 +42,9 @@ class KeywordPostWorker:
     def __init__(self, registry: CollectorRegistry = REGISTRY) -> None:
         self.text_lengths: list[int] = []
         self.baseline_lengths: list[int] = []
+        self.ema_mean: float = 0.0
+        self.ema_variance: float = 0.0
+        self.decay_factor: float = 0.05
         self.batch_size: int = 100
         self.drift_warnings = Counter(
             "deeterflow_keyword_worker_drift_warnings_total",
@@ -67,23 +70,30 @@ class KeywordPostWorker:
             if not self.baseline_lengths:
                 # Set initial baseline from the first batch
                 self.baseline_lengths = current_batch
+                self.decay_factor = 0.05  # Slow exponential moving average
+                self.ema_variance = np.var(current_batch)
+                self.ema_mean = np.mean(current_batch)
             else:
-                # Update baseline with exponential moving average of distribution to handle slow drift gracefully
-                # Since ks_2samp needs samples, we slowly incorporate new samples into the baseline
-                # using a random sampling strategy to keep the baseline size steady
+                # We'll use a simpler parametric EMA approach for tracking drift 
+                # instead of KS on random samples which is very noisy on small batches
+                current_mean = np.mean(current_batch)
+                current_var = np.var(current_batch)
                 
-                # Replace 10% of the baseline with samples from the current batch
-                replace_count = int(self.batch_size * 0.1)
-                replace_indices = np.random.choice(self.batch_size, replace_count, replace=False)
-                new_samples = [current_batch[i] for i in np.random.choice(self.batch_size, replace_count, replace=False)]
-                for idx, new_val in zip(replace_indices, new_samples):
-                    self.baseline_lengths[idx] = new_val
-
-                stat, p_value = stats.ks_2samp(self.baseline_lengths, current_batch)
-                if p_value < 0.05:
-                    # If distribution changes significantly compared to the baseline
-                    log.warning("Text length distribution drifted significantly from baseline", p_value=p_value, ks_stat=stat)
+                # Check for significant drift using z-score of current mean vs EMA
+                # We use a wider threshold for naturally noisy social media data
+                std_dev = np.sqrt(self.ema_variance) if self.ema_variance > 0 else 1.0
+                z_score = abs(current_mean - self.ema_mean) / std_dev
+                
+                # 3.0 standard deviations is typically p < 0.003
+                if z_score > 3.0 and len(self.text_lengths) == 0:  # Only count once per batch
+                    log.warning("Text length distribution drifted significantly from baseline", 
+                               z_score=z_score, current_mean=current_mean, ema_mean=self.ema_mean)
                     self.drift_warnings.inc()
+                
+                # Slowly update EMA
+                self.ema_mean = (1 - self.decay_factor) * self.ema_mean + self.decay_factor * current_mean
+                # Approximate pooled variance EMA
+                self.ema_variance = (1 - self.decay_factor) * self.ema_variance + self.decay_factor * current_var
 
         keywords = {
             m.group(1).lower()
