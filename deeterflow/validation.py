@@ -12,7 +12,7 @@ log = structlog.get_logger(__name__)
 def build_invalid_records_counter(
     registry: CollectorRegistry,
 ) -> Counter:
-    """Create a counter for invalid records — call once at component init."""
+    """Create a counter for invalid records -- call once at component init."""
     return Counter(
         "deeterflow_invalid_records_total",
         "Records that failed Pydantic validation and were skipped",
@@ -44,8 +44,8 @@ def validate_stream_entries(
             yield entry_id, fields, raw
         except Exception:
             data = fields.get("data", "")
-            # Truncate to keep logs readable
-            preview = data[:200] + ("\u2026" if len(data) > 200 else "")
+            raw_str = data if isinstance(data, str) else str(data)
+            preview = raw_str[:200] + ("\u2026" if len(raw_str) > 200 else "")
             log.warning(
                 "skipping_invalid_record",
                 component=component,
