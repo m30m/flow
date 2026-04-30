@@ -2,8 +2,6 @@
 
 A real-enough streaming data infrastructure for alt-data signals, designed to be extended and maintained primarily by AI agents.
 
-The reference signal is **per-ticker mention velocity**, derived from the Bluesky firehose. The signal exists to prove the infrastructure end-to-end; the infrastructure is the product.
-
 ---
 
 ## Primary goal
