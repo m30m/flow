@@ -1,12 +1,11 @@
 import asyncio
-import logging
 
 import redis
 import redis.asyncio as aioredis
 import structlog
 import typer
 
-from deeterflow.metrics import start_metrics_server
+from deeterflow.metrics import setup
 from deeterflow.registry import SOURCE_REGISTRY, STREAM_REGISTRY, WORKER_REGISTRY
 from deeterflow.settings import settings
 from deeterflow.storage.batcher import StreamBatcher
@@ -22,28 +21,14 @@ def _root() -> None:
     """deeterflow control plane."""
 
 
-def _setup_logging() -> None:
-    logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
-    structlog.configure(
-        processors=[
-            structlog.contextvars.merge_contextvars,
-            structlog.processors.add_log_level,
-            structlog.processors.ExceptionRenderer(),
-            structlog.processors.TimeStamper(fmt="iso"),
-            structlog.processors.JSONRenderer(),
-        ]
-    )
-
-
 @app.command("ingest-bluesky")
 def ingest_bluesky(
     metrics_port: int = typer.Option(
-        settings.metrics_port_ingest, "--metrics-port", help="Prometheus metrics port"
+        settings.metrics_port, "--metrics-port", help="Prometheus metrics port"
     ),
 ) -> None:
     """Stream the Bluesky Jetstream into Redis."""
-    _setup_logging()
-    start_metrics_server(metrics_port)
+    setup(metrics_port)
     asyncio.run(_run())
 
 
@@ -77,16 +62,15 @@ def batch(
         help="Redis stream key to flush. Must be registered in STREAM_REGISTRY.",
     ),
     metrics_port: int = typer.Option(
-        settings.metrics_port_batcher, "--metrics-port", help="Prometheus metrics port"
+        settings.metrics_port, "--metrics-port", help="Prometheus metrics port"
     ),
 ) -> None:
     """Flush a Redis stream to its Iceberg table on S3 (MinIO in dev)."""
-    _setup_logging()
+    setup(metrics_port)
     if stream not in STREAM_REGISTRY:
         known = ", ".join(sorted(STREAM_REGISTRY))
         typer.echo(f"Unknown stream '{stream}'. Registered: {known}", err=True)
         raise typer.Exit(1)
-    start_metrics_server(metrics_port)
     record_class, table_name = STREAM_REGISTRY[stream]
     client = redis.from_url(settings.redis_url, decode_responses=True)
     catalog = build_s3_catalog(
@@ -122,16 +106,15 @@ def run_worker(
         help="Worker to run. Registered: " + ", ".join(sorted(WORKER_REGISTRY)),
     ),
     metrics_port: int = typer.Option(
-        settings.metrics_port_worker, "--metrics-port", help="Prometheus metrics port"
+        settings.metrics_port, "--metrics-port", help="Prometheus metrics port"
     ),
 ) -> None:
     """Run a derived-signal worker (reads one Redis stream, writes another)."""
-    _setup_logging()
+    setup(metrics_port)
     if worker_name not in WORKER_REGISTRY:
         known = ", ".join(sorted(WORKER_REGISTRY))
         typer.echo(f"Unknown worker: {worker_name!r}. Registered: {known}", err=True)
         raise typer.Exit(1)
-    start_metrics_server(metrics_port)
     client = redis.from_url(settings.redis_url, decode_responses=True)
     worker = WORKER_REGISTRY[worker_name]()
     runner = WorkerRunner(client, worker, settings.redis_stream_maxlen)
