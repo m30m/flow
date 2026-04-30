@@ -166,3 +166,44 @@ def test_batcher_skips_invalid_records(
     assert {r["text"] for r in rows} == {"first", "last"}
     assert table.properties.get("last_stream_offset", "0-0") != "0-0"
     redis_client.delete(stream)
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_batcher_advances_cursor_when_all_records_invalid(
+    redis_client: redis.Redis,
+    local_catalog: SqlCatalog,
+    metrics_registry: CollectorRegistry,
+) -> None:
+    """Cursor advances in Iceberg even when every record in the batch is invalid."""
+    stream = "stream:t_batcher_all_invalid"
+    redis_client.delete(stream)
+
+    redis_client.xadd(stream, {"data": '{"bad": "json"}'})
+    redis_client.xadd(stream, {"data": '{"also_bad": true}'})
+
+    iceberg = IcebergWriter(
+        catalog=local_catalog,
+        namespace="test_ns",
+        table_name="bluesky_posts_all_invalid",
+        record_class=BlueskyPost,
+    )
+    batcher = StreamBatcher(
+        redis_client=redis_client,
+        iceberg=iceberg,
+        stream_key=stream,
+        record_class=BlueskyPost,
+        flush_size=2,
+        flush_interval=2.0,
+        registry=metrics_registry,
+    )
+
+    t = threading.Thread(target=batcher.run, daemon=True)
+    t.start()
+    time.sleep(3)
+
+    table = local_catalog.load_table(("test_ns", "bluesky_posts_all_invalid"))
+    rows = table.scan().to_arrow().to_pylist()
+    assert len(rows) == 0
+    # Cursor must advance so a restart does not re-read the malformed records.
+    assert table.properties.get("last_stream_offset", "0-0") != "0-0"
+    redis_client.delete(stream)

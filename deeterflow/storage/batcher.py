@@ -1,6 +1,6 @@
-from typing import cast
 import time
 from datetime import datetime
+from typing import cast
 
 import pyarrow as pa
 import redis
@@ -122,12 +122,13 @@ class StreamBatcher:
             valid_records.append(raw)
 
         if not valid_records:
-            log.warning("batch_empty_after_validation", count=len(batch))
+            # Advance the Iceberg cursor without writing data so a restart
+            # does not re-read the same malformed records forever.
+            self._iceberg.advance_cursor(last_offset)
+            log.warning("batch_empty_after_validation", count=len(batch), last_offset=last_offset)
         else:
             with self._flush_duration_seconds.labels(self._stream).time():
                 self._iceberg.append(self._to_arrow(valid_records), last_offset)
-        # Advance cursor past the entire batch regardless of validity,
-        # so malformed records don't block the stream forever.
         self._records_flushed_total.labels(self._stream).inc(len(valid_records))
         log.info("batch_flushed", count=len(valid_records), last_offset=last_offset)
 

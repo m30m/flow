@@ -1,3 +1,5 @@
+import contextlib
+
 import pyarrow as pa
 import structlog
 from pyiceberg.catalog.sql import SqlCatalog
@@ -59,10 +61,8 @@ class IcebergWriter:
         self._table: Table | None = None
 
     def setup(self) -> None:
-        try:
+        with contextlib.suppress(NamespaceAlreadyExistsError):
             self._catalog.create_namespace(self._namespace)
-        except NamespaceAlreadyExistsError:
-            pass
 
         identifier = (self._namespace, self._table_name)
         try:
@@ -84,4 +84,15 @@ class IcebergWriter:
         assert self._table is not None
         with self._table.transaction() as tx:
             tx.append(pa_table)
+            tx.set_properties(last_stream_offset=last_offset)
+
+    def advance_cursor(self, last_offset: str) -> None:
+        """Commit last_stream_offset without writing any data files.
+
+        Called when an entire batch consists of invalid records: no Parquet
+        file is written but we still need to advance the cursor so that a
+        restart does not re-read the same malformed messages forever.
+        """
+        assert self._table is not None
+        with self._table.transaction() as tx:
             tx.set_properties(last_stream_offset=last_offset)
