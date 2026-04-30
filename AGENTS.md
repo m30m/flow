@@ -46,9 +46,58 @@ Three files you'll touch most often when extending the system: `schemas/`, `work
 
 The minimal change to add a worker that takes `stream:foo` and emits `stream:bar`:
 
-### Checklist
+### Agent Instruction Checklist
 
-1. **Define the output record type in `schemas/`** — must declare three `ClassVar`s.
+Follow these steps exactly to add a new worker. Do not skip any files.
+
+1. **Schema Definition**
+   - **Path**: `deeterflow/schemas/<name>.py`
+   - **Action**: Create a `BaseRecord` subclass with `arrow_schema`, `iceberg_schema`, and `iceberg_partition_spec`.
+   - **Constraint**: `BaseRecord` uses field IDs 1–5. Start new subclass `NestedField` IDs at 6. IDs must be unique within the table schema.
+
+2. **Worker Implementation**
+   - **Path**: `deeterflow/workers/<name>.py`
+   - **Action**: Create a class conforming to the `Worker` protocol. Implement `process(record: BaseRecord) -> list[BaseRecord]`.
+   - **Constraint**: Define `name`, `input_stream`, `output_stream`, `input_schema`, `output_schema` as `ClassVar`.
+   - **Constraint**: Deterministic `record_id` (e.g., `f"{post.record_id}/{discriminator}"`).
+
+3. **Registration**
+   - **Path**: `deeterflow/registry.py`
+   - **Action**: Add to `STREAM_REGISTRY` mapping stream key to `(RecordClass, "table_name")`.
+   - **Action**: Add to `WORKER_REGISTRY` mapping CLI command name to `WorkerClass`.
+
+4. **Docker Compose Services**
+   - **Path**: `docker-compose.yml`
+   - **Action**: Add a worker service: `command: ["run-worker", "<name>", "--metrics-port", "9100"]`.
+   - **Action**: Add a batcher service: `command: ["batch", "stream:<stream>", "--metrics-port", "9100"]`.
+   - **Constraint**: Include `profiles: ["pipeline"]` and `<<: *deeterflow` anchors.
+
+5. **Prometheus Scraping (Observability)**
+   - **Path**: `ops/prometheus/prometheus.yml`
+   - **Action**: Add both the worker and batcher to the `scrape_configs` under the `deeterflow` job.
+   - **Pattern**:
+     ```yaml
+           - targets:
+               - "worker-<name>:9100"
+             labels:
+               component: worker-<name>
+     ```
+
+6. **Alerts & Dashboards (Observability)**
+   - **Path**: `ops/prometheus/rules/deeterflow-alerts.yml`
+   - **Path**: `ops/grafana/provisioning/dashboards/deeterflow.json`
+   - **Action**: Verify if custom alert thresholds or custom dashboard panels are needed for this specific worker logic. General throughput/lag is covered automatically by dynamic label rules.
+
+7. **Tests**
+   - **Path**: `tests/test_<name>_worker.py`
+   - **Action**: Add unit tests exercising data extraction, deduplication, and edge cases.
+
+8. **Commit**
+   - **Action**: Commit with the model name in the message (e.g., `(claude-sonnet-4-20250514)`).
+
+---
+
+### Example implementations:
 
 ```python
 # deeterflow/schemas/sentiment.py
@@ -137,8 +186,19 @@ WORKER_REGISTRY: dict[str, type[Any]] = {
    - A `batcher-<stream>` service: `command: ["batch", "stream:<stream>", "--metrics-port", "9100"]`
    - Use the `x-deeterflow` anchor so all deeterflow processes share build, env, healthcheck, and restart policy.
 
-5. **Write unit tests** following the patterns in `tests/test_cashtag_worker.py`.
-6. **Commit** with the model name in the message (e.g., `(claude-sonnet-4-20250514)`).
+5. **Add the new service to `ops/prometheus/prometheus.yml`** so its metrics are scraped.
+
+```yaml
+      - targets:
+          - "worker-<name>:9100"
+        labels:
+          component: worker-<name>
+```
+
+6. **Update Grafana** (`ops/grafana/provisioning/dashboards/deeterflow.json`) and **Alertmanager rules** (`ops/prometheus/rules/deeterflow-alerts.yml`) if your worker needs custom alerts, or ensure existing worker panels aggregate your generic metrics cleanly.
+
+7. **Write unit tests** following the patterns in `tests/test_cashtag_worker.py`.
+8. **Commit** with the model name in the message (e.g., `(claude-sonnet-4-20250514)`).
 
 That's it. No changes to `cli/main.py`:
 
@@ -162,15 +222,25 @@ The `WorkerRunner` handles the Redis I/O, consumer group, cursor, and metrics. Y
 
 Same pattern, but reading from outside instead of from a stream:
 
-### Checklist
+### Agent Instruction Checklist
 
-1. **Define the record type in `schemas/`** (same shape as above).
-2. **Write the source class** with `name`, `output_stream`, `schema`, and an async `stream()` async-generator that yields records.
-3. **Register** the output stream in `STREAM_REGISTRY` and the source class in `SOURCE_REGISTRY` (both in `registry.py`).
-4. **Add a named CLI command** in `cli/main.py` (e.g. `ingest-twitter`) that calls `SOURCE_REGISTRY["twitter"]()` and pumps records into Redis via `RedisStreamWriter`.
-5. **Add Docker Compose service** in `docker-compose.yml` (pipeline profile).
-6. **Write tests** following the patterns in `tests/`.
-7. **Commit** with the model name in the message.
+1. **Schema Definition** (`deeterflow/schemas/<name>.py`)
+   - Create the Pydantic `BaseRecord` representing the external structured data.
+2. **Source logic** (`deeterflow/sources/<name>.py`)
+   - Write an async generator method `stream()` that yields records.
+3. **Registry** (`deeterflow/registry.py`)
+   - Add output stream to `STREAM_REGISTRY` and Source class to `SOURCE_REGISTRY`.
+4. **CLI Entrypoint** (`deeterflow/cli/main.py`)
+   - Provide a `@app.command()` for manual triggering.
+5. **Docker Compose Container** (`docker-compose.yml`)
+   - Run the new source container with `--metrics-port 9100` appended.
+6. **Prometheus Scraping** (`ops/prometheus/prometheus.yml`)
+   - Append to static_configs so Prometheus scrapes the source metrics.
+7. **Alerts & Dashboards**
+   - **Path**: `ops/prometheus/rules/deeterflow-alerts.yml` / `ops/grafana/provisioning/dashboards/deeterflow.json`
+   - Add specific alerting rules if there are unique failure modes (e.g. WebSocket disconnects).
+8. **Tests & Commit**
+   - Add tests simulating mock payloads and commit code.
 
 `BlueskyFirehoseSource` (`sources/bluesky.py`) is the reference implementation. It owns its own ingest counter and reconnect counter — metrics live with whoever produces the data.
 
@@ -180,11 +250,14 @@ Same pattern, but reading from outside instead of from a stream:
 
 Every new output stream needs a batcher to persist records to Iceberg.
 
-### Checklist
+### Agent Instruction Checklist
 
-1. **Register the stream in `STREAM_REGISTRY`** (`registry.py`) — `(record class, iceberg table name)`.
-2. **Add the `batcher-<table>` Docker service** in `docker-compose.yml` (pipeline profile).
-3. Run it: `uv run deeterflow batch stream:<stream>`.
+1. **Registry** (`deeterflow/registry.py`): Add stream mapping to `STREAM_REGISTRY`.
+2. **Docker Service** (`docker-compose.yml`): Add new `batcher-<table>` service referencing `x-deeterflow` anchor.
+3. **Prometheus Scraping** (`ops/prometheus/prometheus.yml`): Add scrape target.
+4. **Dashboards/Alerts**: Verify generic `DeeterflowBatcherStalled` triggers handle the new topic gracefully since they rely on dynamic labels.
+
+Run it: `uv run deeterflow batch stream:<stream>`
 
 No Python code changes are needed — the generic `StreamBatcher` in `storage/` handles all streams.
 

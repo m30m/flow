@@ -33,3 +33,13 @@ scrape_configs:
           - "batcher-mentions:9100"
         labels:
           component: batcher-mentions
+
+      - targets:
+          - "worker-keyword:9100"
+        labels:
+          component: worker-keyword
+
+      - targets:
+          - "batcher-keyword-posts:9100"
+        labels:
+          component: batcher-keyword-posts
