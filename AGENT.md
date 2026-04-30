@@ -373,6 +373,8 @@ docker compose logs -f worker-cashtag --tail 50
 - **`stream_offset` is the standard log field for Redis cursor positions.** All log events that reference a Redis entry ID (batcher cursor, flush offset, ingest progress) use `stream_offset=`. Don't introduce `cursor=` or `last_id=`.
 - **Cashtag matching is uppercase-only** by design (`[A-Z]{1,5}`). Most legitimate cashtags are uppercase; lowercase introduces too many false positives.
 - **The CLI uses top-level imports.** Don't move them inside command functions — Prometheus' registry is initialised lazily per instance, so importing `BlueskyFirehoseSource` doesn't pollute the worker process's `/metrics`.
+- **Every new service belongs in `docker-compose.yml`.** Pipeline services use the `pipeline` profile; observability services use `observability`. Use the `x-deeterflow` anchor for deeterflow processes so they share build, env, healthcheck, and restart policy.
+- **Always commit after implementing a feature or fix.** Mention the model you used in the commit message (e.g. "(claude-sonnet-4-20250514)").
 
 ---
 

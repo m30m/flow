@@ -1,4 +1,4 @@
-.PHONY: infra pipeline observability grafana all down down-all ps lint test check-alerts test-alerts
+.PHONY: infra pipeline observability all down down-all ps lint test fmt check-alerts test-alerts smoke
 
 # ── Infrastructure only (Redis + MinIO + Postgres) ──────────────────────
 infra:
@@ -8,13 +8,9 @@ infra:
 pipeline:
 	docker compose --profile pipeline up -d --build
 
-# ── Observability ───────────────────────────────────────────────────────
+# ── Observability (Prometheus + Alertmanager + Grafana) ─────────────────
 observability:
 	docker compose --profile observability up -d
-
-# ── Grafana (optional dashboards) ───────────────────────────────────────
-grafana:
-	docker compose --profile grafana up -d
 
 # ── Everything ──────────────────────────────────────────────────────────
 all:
