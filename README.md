@@ -29,16 +29,17 @@ See [`sessions/dq-checks-backtest-2026-04-30.html`](sessions/dq-checks-backtest-
 
 ---
 
-## Signal pipeline
+## Architecture
 
 ```
-bluesky_firehose       (raw posts)
-      |
-      v
-mentions               (cashtag extraction, per post)
+External feed ──► [Source] ──► Redis stream ──► [Worker] ──► Redis stream ──► …
+                                    │                              │
+                                    └──► [Batcher] ──► Iceberg ◄──┘
+                                                          │
+                                                          └──► deeterflow query
 ```
 
-Each arrow is a `Worker`. Each box is a Redis stream that is also flushed to Iceberg on S3.
+Sources read from external feeds (Bluesky Jetstream) and write records to Redis. Workers read one stream, transform, and write to another. Batchers flush streams to Iceberg (Parquet on S3). Workers and batchers are composable — signals layer arbitrarily.
 
 ---
 
