@@ -193,6 +193,157 @@ The batcher tests use a SQLite catalog and a `file://` warehouse under `tmp_path
 
 ---
 
+## Debugging a live environment
+
+### Container logs
+
+```bash
+# All pipeline logs
+docker compose --profile pipeline --profile observability logs -f --tail=100
+
+# One component at a time
+docker compose logs -f ingest-bluesky
+docker compose logs -f worker-cashtag
+docker compose logs -f batcher-bluesky-posts
+docker compose logs -f batcher-mentions
+
+# Search logs for errors
+docker compose logs --tail=1000 | grep '\\"level\\":\\"error\\"'
+```
+
+If a container has already exited (crashed), `docker compose logs <service>` still
+shows its full output. Use `docker compose ps` to find exited containers.
+
+### Metrics endpoints
+
+Each component serves Prometheus metrics on internal port `9100`. From the host:
+
+```bash
+# Raw scrape of any component
+docker compose exec ingest-bluesky curl -s http://localhost:9100/metrics | grep deeterflow
+docker compose exec worker-cashtag curl -s http://localhost:9100/metrics | grep deeterflow
+
+# Via Prometheus UI — http://localhost:9090
+#   Status → Targets      — confirm scrape health
+#   Graph tab             — PromQL queries
+#   Alerts tab            — rule evaluation results
+
+# Via Alertmanager UI — http://localhost:9093
+#   Alerts tab shows currently firing alerts.
+```
+
+Useful PromQL:
+
+```promql
+# Ingest rate
+rate(deeterflow_ingest_records_total[1m])
+
+# Worker throughput
+rate(deeterflow_worker_records_read_total[1m])
+rate(deeterflow_worker_records_emitted_total[1m])
+
+# Batcher flush rate — look for zero (stalled)
+sum by (stream) (rate(deeterflow_batcher_records_flushed_total[5m]))
+
+# Flush p95 latency
+histogram_quantile(0.95, sum by (le, stream) (rate(deeterflow_batcher_flush_duration_seconds_bucket[5m])))
+
+# Flush error count over last hour
+increase(deeterflow_batcher_flush_errors_total[1h])
+
+# Process health
+up{job="deeterflow"}
+```
+
+### Redis stream inspection
+
+Connect to the Redis container from the host:
+
+```bash
+# Stream length (how far behind the batchers are)
+redis-cli xlen stream:bluesky_posts
+redis-cli xlen stream:mentions
+
+# Last N entries (raw JSON)
+redis-cli xrange stream:bluesky_posts - + COUNT 5
+redis-cli xrange stream:mentions - + COUNT 5
+
+# Consumer groups (pending / lagging)
+redis-cli xinfo groups stream:bluesky_posts
+redis-cli xinfo groups stream:mentions
+redis-cli xinfo consumers stream:bluesky_posts cashtag_mentions
+
+# Unacknowledged messages (worker crashed mid-batch)
+redis-cli xpending stream:mentions cashtag_mentions
+redis-cli xpending stream:mentions cashtag_mentions - + 10
+```
+
+### Inject test data
+
+You can push raw records into the ingest stream to exercise the pipeline:
+
+```bash
+# Record that will trigger a cashtag mention
+redis-cli xadd stream:bluesky_posts \* data '{"record_id":"test/1","event_time":"2026-01-01T00:00:00+00:00","produced_by":"test","code_sha":"dev","ingested_at":"2026-01-01T00:00:00+00:00","did":"did:actor:test","rkey":"123","cid":"bafy123","text":"Buy $NVDA now","langs":["en"]}'
+
+# Faulty record (missing fields — worker will fail validation)
+redis-cli xadd stream:bluesky_posts \* data '{"bad":"json"}'
+```
+
+After injecting, verify the worker processed it:
+
+```bash
+redis-cli xlen stream:mentions   # should increase by 1 for the valid post
+docker compose logs worker-cashtag --tail 10  # watch for errors on the bad one
+```
+
+### Query Iceberg data
+
+The Iceberg catalog lives in Postgres; data files live in MinIO (S3):
+
+```bash
+# List registered tables
+docker compose exec postgres psql -U deeterflow -d deeterflow \
+  -c "SELECT table_namespace, table_name, metadata_location FROM iceberg_tables;"
+
+# DuckDB query from the host
+python3 -c "
+import duckdb
+c = duckdb.connect()
+c.execute('INSTALL iceberg; LOAD iceberg')
+c.execute(\"\"\"
+  SET s3_endpoint='localhost:9000';
+  SET s3_use_ssl=false;
+  SET s3_url_style='path';
+  SET s3_access_key_id='minioadmin';
+  SET s3_secret_access_key='minioadmin';
+  SET unsafe_enable_version_guessing=true;
+\"\"\")
+print(c.execute(
+  \"SELECT count(*) FROM iceberg_scan('s3://deeterflow/warehouse/deeterflow/bluesky_posts')\"
+).fetchall())
+"
+
+# Or use the MinIO console at http://localhost:9001 to browse the warehouse
+```
+
+### Quick smoke test
+
+```bash
+make smoke
+```
+
+### Restarting a single component
+
+If one service is misbehaving, restart it without touching the rest:
+
+```bash
+docker compose restart worker-cashtag
+docker compose logs -f worker-cashtag --tail 50
+```
+
+---
+
 ## Conventions and gotchas
 
 - **`record_id` is a hash of provenance.** For sources: `{native_id_1}/{native_id_2}`. For workers: `{source_record_id}/{discriminator}` (e.g. `{post_id}/{ticker}`). This makes reprocessing idempotent at query time.
@@ -200,7 +351,6 @@ The batcher tests use a SQLite catalog and a `file://` warehouse under `tmp_path
 - **Iceberg field IDs must be unique and stable.** `BaseRecord` uses 1–5. Always start at 6 in subclasses. Don't reuse IDs after dropping a column.
 - **Batcher is at-least-once.** A crash between Parquet write and snapshot commit leaves orphaned files; the table is unchanged. Records can appear in multiple snapshots after recovery — training queries must dedup on `record_id`.
 - **Worker is at-least-once.** Output records can be written more than once if the worker crashes between `XADD` and `XACK`. Same dedup discipline applies.
-- **Parallel batchers contend on SQLite.** Two `batch` processes both write to `catalog.db` on every flush. With 30s flush intervals collisions are unlikely; for production use Postgres.
 - **`STREAM_REGISTRY` is the single place to register a stream.** If `batch <stream>` complains about an unknown stream, it's because the stream isn't registered. Add it.
 - **Cashtag matching is uppercase-only** by design (`[A-Z]{1,5}`). Most legitimate cashtags are uppercase; lowercase introduces too many false positives.
 - **The CLI uses top-level imports.** Don't move them inside command functions — Prometheus' registry is initialised lazily per instance, so importing `BlueskyFirehoseSource` doesn't pollute the worker process's `/metrics`.
