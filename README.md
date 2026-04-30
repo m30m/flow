@@ -16,7 +16,7 @@ Build something an agent can drive. Concretely, an agent pointed at this reposit
 
 Everything else in this repo is in service of those three loops.
 
-See [`sessions/cashtag-bluesky-2026-04-30.html`](sessions/cashtag-bluesky-2026-04-30.html) for a successful example of an agent adding the cashtag extraction signal end-to-end.
+See [`sessions/dq-checks-backtest-2026-04-30.html`](sessions/dq-checks-backtest-2026-04-30.html) for a successful example of an agent adding data quality checks to a worker and backtesting them against existing Iceberg data.
 
 ---
 
