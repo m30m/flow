@@ -4,59 +4,59 @@ groups:
       # ── Liveness ────────────────────────────────────────────────────────
       - alert: DeeterflowComponentDown
         expr: up{job="deeterflow"} == 0
-        for: 2m
+        for: 1m
         labels:
           severity: critical
         annotations:
           summary: "deeterflow {{ $labels.component }} is down"
           description: >
             The metrics endpoint for {{ $labels.component }} has not been
-            reachable for 2 minutes. The process may have crashed.
+            reachable for 1 minute. The process may have crashed.
 
       # ── Throughput ─────────────────────────────────────────────────────
       - alert: DeeterflowIngestStalled
-        expr: rate(deeterflow_ingest_records_total[5m]) == 0
-        for: 5m
+        expr: rate(deeterflow_ingest_records_total[1m]) == 0
+        for: 1m
         labels:
           severity: warning
         annotations:
           summary: "Bluesky ingest has stalled"
           description: >
-            No records ingested from Bluesky Jetstream in the last 5
-            minutes. Possible WebSocket disconnect or Jetstream outage.
+            No records ingested from Bluesky Jetstream in the last 1 minute.
+            Possible WebSocket disconnect or Jetstream outage.
 
       - alert: DeeterflowWorkerStalled
-        expr: rate(deeterflow_worker_records_read_total[5m]) == 0
-        for: 5m
+        expr: rate(deeterflow_worker_records_read_total[1m]) == 0
+        for: 1m
         labels:
           severity: warning
         annotations:
           summary: "worker {{ $labels.worker }} has stopped processing"
           description: >
             Worker {{ $labels.worker }} has read 0 records from its
-            input stream in the last 5 minutes.
+            input stream in the last 1 minute.
 
       - alert: DeeterflowBatcherStalled
-        expr: rate(deeterflow_batcher_records_flushed_total[10m]) == 0
-        for: 10m
+        expr: rate(deeterflow_batcher_records_flushed_total[1m]) == 0
+        for: 1m
         labels:
           severity: warning
         annotations:
           summary: "batcher {{ $labels.stream }} has stopped flushing"
           description: >
             Batcher for {{ $labels.stream }} has flushed 0 records to
-            Iceberg in the last 10 minutes.
+            Iceberg in the last 1 minute.
 
       # ── Errors ─────────────────────────────────────────────────────────
       - alert: DeeterflowBatcherFlushErrors
-        expr: increase(deeterflow_batcher_flush_errors_total[10m]) > 0
+        expr: increase(deeterflow_batcher_flush_errors_total[1m]) > 0
         labels:
           severity: critical
         annotations:
           summary: "Iceberg batcher flush errors on {{ $labels.stream }}"
           description: >
             Batcher for {{ $labels.stream }} has recorded
-            {{ $value | humanize }} flush error(s) in the last 10 minutes.
+            {{ $value | humanize }} flush error(s) in the last 1 minute.
             Check logs for catalog or S3/MinIO connectivity issues.
 
       # ── Latency ────────────────────────────────────────────────────────
@@ -64,9 +64,9 @@ groups:
         expr: |
           histogram_quantile(
             0.95,
-            rate(deeterflow_batcher_flush_duration_seconds_bucket[5m])
+            rate(deeterflow_batcher_flush_duration_seconds_bucket[1m])
           ) > 30
-        for: 5m
+        for: 1m
         labels:
           severity: warning
         annotations:
@@ -77,24 +77,24 @@ groups:
 
       # ── Data quality ───────────────────────────────────────────────────
       - alert: DeeterflowInvalidRecords
-        expr: increase(deeterflow_invalid_records_total[10m]) > 0
+        expr: increase(deeterflow_invalid_records_total[1m]) > 0
         labels:
           severity: warning
         annotations:
           summary: "Invalid records detected in {{ $labels.component }}"
           description: >
             {{ $labels.component }} has received {{ $value | humanize }}
-            invalid record(s) in the last 10 minutes that failed Pydantic
+            invalid record(s) in the last 1 minute that failed Pydantic
             validation and were skipped. Check logs for data-format changes.
 
       - alert: DeeterflowWorkerFanoutZero
         expr: |
           (
-            rate(deeterflow_worker_records_emitted_total[5m])
-            / rate(deeterflow_worker_records_read_total[5m])
+            rate(deeterflow_worker_records_emitted_total[1m])
+            / rate(deeterflow_worker_records_read_total[1m])
             == 0
-          ) and rate(deeterflow_worker_records_read_total[5m]) > 0
-        for: 10m
+          ) and rate(deeterflow_worker_records_read_total[1m]) > 0
+        for: 1m
         labels:
           severity: warning
         annotations:

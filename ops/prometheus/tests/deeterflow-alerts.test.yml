@@ -1,7 +1,9 @@
 # promtool test rules ops/prometheus/tests/deeterflow-alerts.test.yml
 #
-# CI / dev can run this to validate alert rules produce expected
-# behaviour on known input series.
+# Input series use interval: 30s so every [1m] rate/increase window
+# contains two samples — the minimum needed for a non-NaN result.
+# (A half-open window (t-1m, t] with 1m-apart samples always has
+# exactly one sample and returns NaN, preventing any alert from firing.)
 
 rule_files:
   - ../rules/deeterflow-alerts.yml
@@ -9,14 +11,14 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  - name: "ComponentDown fires when up=0 for >2m"
-    interval: 1m
+  - name: "ComponentDown fires when up=0 for >1m"
+    interval: 30s
     input_series:
       - series: 'up{job="deeterflow", component="ingest-bluesky"}'
         values: "1 1 0 0 0 0"
     alert_rule_test:
       - alertname: DeeterflowComponentDown
-        eval_time: 5m
+        eval_time: 3m
         exp_alerts:
           - exp_labels:
               severity: critical
@@ -26,13 +28,13 @@ tests:
               summary: "deeterflow ingest-bluesky is down"
               description: >
                 The metrics endpoint for ingest-bluesky has not been
-                reachable for 2 minutes. The process may have crashed.
+                reachable for 1 minute. The process may have crashed.
 
   - name: "BatcherFlushErrors fires on positive increase"
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'deeterflow_batcher_flush_errors_total{stream="stream:bluesky_posts"}'
-        values: "0 0 0 0 0 1"
+        values: "0+0x9 1"
     alert_rule_test:
       - alertname: DeeterflowBatcherFlushErrors
         eval_time: 5m
@@ -44,37 +46,37 @@ tests:
               summary: "Iceberg batcher flush errors on stream:bluesky_posts"
               description: >
                 Batcher for stream:bluesky_posts has recorded
-                1 flush error(s) in the last 10 minutes.
+                1 flush error(s) in the last 1 minute.
                 Check logs for catalog or S3/MinIO connectivity issues.
 
   - name: "WorkerFanoutZero fires when worker reads but emits nothing"
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'deeterflow_worker_records_read_total{worker="cashtag_mentions"}'
-        values: "0+10x15"
+        values: "0+5x20"
       - series: 'deeterflow_worker_records_emitted_total{worker="cashtag_mentions"}'
-        values: "0+0x15"
+        values: "0+0x20"
     alert_rule_test:
       - alertname: DeeterflowWorkerFanoutZero
-        eval_time: 15m
+        eval_time: 5m
         exp_alerts:
           - exp_labels:
               severity: warning
               worker: cashtag_mentions
             exp_annotations:
               summary: "worker cashtag_mentions fanout is zero"
-              description: >-
+              description: >
                 Worker cashtag_mentions is consuming records but
                 producing zero output. Possible upstream data-format change.
 
   - name: "WorkerFanoutZero does NOT fire when worker is idle (no reads)"
-    interval: 1m
+    interval: 30s
     input_series:
       - series: 'deeterflow_worker_records_read_total{worker="cashtag_mentions"}'
-        values: "0+0x15"
+        values: "0+0x20"
       - series: 'deeterflow_worker_records_emitted_total{worker="cashtag_mentions"}'
-        values: "0+0x15"
+        values: "0+0x20"
     alert_rule_test:
       - alertname: DeeterflowWorkerFanoutZero
-        eval_time: 15m
+        eval_time: 5m
         exp_alerts: []
