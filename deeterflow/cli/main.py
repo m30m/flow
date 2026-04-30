@@ -124,5 +124,50 @@ def run_worker(
         client.close()
 
 
+@app.command("query")
+def query(
+    sql: str = typer.Argument(
+        help="SQL to run. Registered tables are pre-wired as views: "
+        + ", ".join(sorted(t for _, t in STREAM_REGISTRY.values())),
+    ),
+) -> None:
+    """Query Iceberg tables via DuckDB. Use table names directly — no S3 paths needed.
+
+    Examples:
+      deeterflow query "SELECT count(*) FROM bluesky_posts"
+      deeterflow query "SELECT ticker, count(*) FROM mentions GROUP BY 1 ORDER BY 2 DESC LIMIT 10"
+      deeterflow query "SELECT * FROM mentions WHERE ticker = 'NVDA' LIMIT 20"
+    """
+    from urllib.parse import urlparse
+
+    import duckdb
+
+    parsed = urlparse(settings.s3_endpoint_url)
+    endpoint = parsed.netloc
+    use_ssl = str(parsed.scheme == "https").lower()
+
+    con = duckdb.connect()
+    con.execute("INSTALL iceberg")
+    con.execute("LOAD iceberg")
+    con.execute(f"SET s3_endpoint='{endpoint}'")
+    con.execute(f"SET s3_use_ssl={use_ssl}")
+    con.execute("SET s3_url_style='path'")
+    con.execute(f"SET s3_access_key_id='{settings.s3_access_key}'")
+    con.execute(f"SET s3_secret_access_key='{settings.s3_secret_key}'")
+    con.execute("SET unsafe_enable_version_guessing=true")
+
+    for _, table_name in STREAM_REGISTRY.values():
+        path = (
+            f"s3://{settings.s3_bucket}/warehouse"
+            f"/{settings.iceberg_namespace}/{table_name}"
+        )
+        con.execute(
+            f"CREATE VIEW IF NOT EXISTS {table_name} AS"
+            f" SELECT * FROM iceberg_scan('{path}')"
+        )
+
+    con.sql(sql).show(max_width=200)
+
+
 if __name__ == "__main__":
     app()

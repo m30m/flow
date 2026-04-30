@@ -318,33 +318,31 @@ docker compose logs worker-cashtag --tail 10  # watch for errors on the bad one
 
 ### Query Iceberg data
 
-The Iceberg catalog lives in Postgres; data files live in MinIO (S3):
+Use the built-in `query` command. It reads S3 credentials from settings and
+pre-wires each registered table as a view, so SQL uses plain table names:
 
 ```bash
-# List registered tables
+# Row counts
+uv run deeterflow query "SELECT count(*) FROM bluesky_posts"
+uv run deeterflow query "SELECT count(*) FROM mentions"
+
+# Top tickers by mention volume
+uv run deeterflow query "SELECT ticker, count(*) AS n FROM mentions GROUP BY 1 ORDER BY 2 DESC LIMIT 10"
+
+# Recent NVDA mentions
+uv run deeterflow query "SELECT event_time, did, text FROM mentions WHERE ticker = 'NVDA' ORDER BY event_time DESC LIMIT 20"
+
+# End-to-end latency (ingested_at - event_time)
+uv run deeterflow query "SELECT avg(epoch(ingested_at - event_time)) AS avg_lag_s FROM bluesky_posts"
+
+# List all tables in the catalog
 docker compose exec postgres psql -U deeterflow -d deeterflow \
-  -c "SELECT table_namespace, table_name, metadata_location FROM iceberg_tables;"
-
-# DuckDB query from the host
-python3 -c "
-import duckdb
-c = duckdb.connect()
-c.execute('INSTALL iceberg; LOAD iceberg')
-c.execute(\"\"\"
-  SET s3_endpoint='localhost:9000';
-  SET s3_use_ssl=false;
-  SET s3_url_style='path';
-  SET s3_access_key_id='minioadmin';
-  SET s3_secret_access_key='minioadmin';
-  SET unsafe_enable_version_guessing=true;
-\"\"\")
-print(c.execute(
-  \"SELECT count(*) FROM iceberg_scan('s3://deeterflow/warehouse/deeterflow/bluesky_posts')\"
-).fetchall())
-"
-
-# Or use the MinIO console at http://localhost:9001 to browse the warehouse
+  -c "SELECT table_namespace, table_name FROM iceberg_tables;"
 ```
+
+The command derives the S3 endpoint, credentials, bucket, and namespace from
+the same settings as the rest of the pipeline, so no manual configuration is
+needed. MinIO console is also available at http://localhost:9001.
 
 ### Quick smoke test
 
